@@ -404,6 +404,32 @@ evidence_sha256() { # FILE → sha256 hex; rc 1 + empty when unreadable
   return 1
 }
 
+# herdr_pane_wait_ready PANE [TIMEOUT_S] — poll until a fresh pane idles at a
+# bare interactive shell before `agent start` types into it (Gas City
+# waitPaneShellReady: shell_pid set and no foreground process other than the
+# root shell). Best-effort by design: an unparseable answer (older Herdr, no
+# server) or the timeout returns at once, and agent start's own rc decides.
+herdr_pane_wait_ready() {
+  local pane="$1" deadline=$(( SECONDS + ${2:-15} )) out
+  while (( SECONDS < deadline )); do
+    out=$(herdr pane process-info --pane "$pane" 2>/dev/null) || return 0
+    jq -e '.result.process_info' >/dev/null 2>&1 <<<"$out" || return 0
+    jq -e '.result.process_info as $p | $p.shell_pid > 0 and all($p.foreground_processes[]? | select(.pid != 0);
+      .pid == $p.shell_pid and ((.name | ltrimstr("-")) | IN("sh","bash","zsh","fish","dash","ksh","tcsh","csh")))' \
+      >/dev/null 2>&1 <<<"$out" && return 0
+    sleep 0.2
+  done
+  return 0
+}
+
+# stop_hook_settings — inline `claude --settings` JSON wiring lib/hooks/stop-anchor.sh
+# as a Stop hook. Isolated worker seats only (the pm seat is claude too).
+stop_hook_settings() {
+  local hook
+  hook="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/hooks/stop-anchor.sh"
+  jq -cn --arg c "bash $(printf '%q' "$hook")" '{hooks: {Stop: [{hooks: [{type: "command", command: $c}]}]}}'
+}
+
 # Executed, not sourced: the gate from the command line, with the same
 # argument positions as the function.
 if [[ "${BASH_SOURCE[0]}" = "$0" ]]; then

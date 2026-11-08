@@ -578,5 +578,46 @@ else
   ok "launcher: no direct agent-wait poll left in the critical-seat loop"
 fi
 
+# [17] prior-art item 7 (Symphony §8.5): the tracker is authoritative — a
+# ticket whose status leaves backlog mid-run cancels its worker (killed and
+# waited for, lease freed, dead-lettered as a cancel, batch stops), and
+# item 6: an unmet blocked_by holds a ticket out of the queue entirely.
+if [[ -e "$HB_BIN/timeout" ]]; then
+  HR7=$(mktemp -d "$SCRATCH/hr7.XXXXXX")
+  git -C "$HR7" init -q -b main
+  git -C "$HR7" config user.email t@t; git -C "$HR7" config user.name t
+  git -C "$HR7" remote add origin https://github.com/t/scratch7.git
+  printf '.herdr-swarm/\n' > "$HR7/.gitignore"
+  printf 'test:\n\t@true\n' > "$HR7/Makefile"
+  mkdir -p "$HR7/maps/tickets"
+  printf 'x\n' > "$HR7/f.txt"; git -C "$HR7" add -A; git -C "$HR7" commit -qm base
+  printf -- '---\nid: T-CXL\nstatus: backlog\nowns: f.txt\n---\nbody\n' > "$HR7/maps/tickets/a-cxl.md"
+  printf -- '---\nid: T-DEP\nstatus: backlog\nblocked_by: [T-CXL]\n---\nbody\n' > "$HR7/maps/tickets/b-dep.md"
+  git -C "$HR7" add -A; git -C "$HR7" commit -qm tickets
+  # The "human" closes the ticket (its brief IS the root ticket file), then
+  # the worker hangs — only a tracker cancel can end this before --timeout.
+  cat > "$HB_BIN/opencode" <<'EOS'
+#!/bin/sh
+brief=$(printf '%s\n' "$*" | sed -nE 's/.*BRIEF \(file\): ([^ ]+) .*/\1/p')
+sed -i.bak 's/^status: backlog/status: parked/' "$brief" && rm -f "$brief.bak"
+sleep 67
+EOS
+  chmod +x "$HB_BIN/opencode"
+  t0=$SECONDS
+  out=$(PATH="$HB_PATH" "$REPO_ROOT/bin/stampede" headless "$HR7" --max-tickets 5 --timeout 120 2>&1) && rc=0 || rc=$?
+  el=$((SECONDS - t0))
+  printf '%s' "$out" | grep -q 'dispatching #T-DEP' \
+    && bad "[17] T-DEP dispatched past its open blocker" || ok "[17] blocked_by ticket never dispatched"
+  [[ "$rc" != 0 ]] && ok "[17] cancelled batch exits non-zero (rc=$rc)" || bad "[17] cancelled batch rc=0"
+  [[ "$el" -lt 60 ]] && ok "[17] cancel ended the run, not the wall clock (${el}s)" || bad "[17] run took ${el}s"
+  jq -e -s 'any(.[]; .ticket == "T-CXL" and (.reason | test("cancelled by tracker.*parked")))' \
+    "$HR7/.herdr-swarm/dead-letter.jsonl" >/dev/null 2>&1 \
+    && ok "[17] cancel dead-lettered with its reason" || bad "[17] no cancel dead-letter: $(cat "$HR7/.herdr-swarm/dead-letter.jsonl" 2>/dev/null)"
+  jq -e '(.leases | length) == 0' "$HR7/.herdr-swarm/leases.json" >/dev/null 2>&1 \
+    && ok "[17] cancelled ticket's lease released" || bad "[17] lease held: $(cat "$HR7/.herdr-swarm/leases.json" 2>/dev/null)"
+  [[ -z "$(ls "$HR7/.herdr-swarm/pids" 2>/dev/null)" ]] && ! pgrep -f "sleep 67" >/dev/null 2>&1 \
+    && ok "[17] worker killed and reaped" || bad "[17] worker survived: $(ls "$HR7/.herdr-swarm/pids" 2>/dev/null)"
+fi
+
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]]
