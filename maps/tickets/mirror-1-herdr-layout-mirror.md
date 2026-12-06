@@ -48,3 +48,41 @@ bash tests/test_mirror.sh
 make test                               # every suite, native, under /bin/bash
 scripts/ci-local.sh --gnu-sim --strict   # lint at the CI pin
 ```
+
+## Receipts (2026-12-06)
+
+**Suites and gates** (each line from a real run on this branch):
+
+- `bash tests/test_mirror.sh` → `118 passed, 0 failed`; the green run's stderr is empty (audited — see the note below on why that is a check)
+- the same suite with `MIRROR_TEST_JQ=/usr/bin/jq` (jq 1.7.1, older than a package manager's) → `118 passed, 0 failed`
+- `make test`, native macOS under `/bin/bash` 3.2 → `All suites green (39)`, rc 0 — `test_mirror.sh` joined the wildcard list by itself
+- the six suites that share the fake herdr, after its `pane layout` answer was added: `test_seating`, `test_seat_fallback`, `test_seat_missing`, `test_frontier_launch`, `test_preflight_hygiene`, `test_layout_engine` — all exit 0
+- `shellcheck lib/mirror.sh lib/cli/stampede-mirror.sh` — 0 findings at any severity on shellcheck 0.12.0, which is stricter than the CI pin; `shellcheck --severity=warning tests/test_mirror.sh` clean
+- `scripts/ci-local.sh --gnu-sim --strict`: lint at the CI pin v0.11.0 inside the GNU-sim image → `Lint clean (77 shell files: 36 strict, 41 warnings-bar)`. The suite sweep inside the image then stopped at its first suite, `tests/test_arbiter.sh` — `fatal: cannot change to '/tmp/test-arb-93-NLbV/repo': No such file or directory` — a container-only, load-dependent scratch-dir race that also fails on the untouched `origin/main` at `9ccb249` (same signature, `/tmp/test-arb-7-2jIf/repo`), so it predates this branch and lives in files another session is working on; it is not this ticket's to fix. `tests/test_mirror.sh` run alone in the same image → `118 passed, 0 failed`, rc 0, empty stderr
+- `make version-check` → `version-check: 0.6.1 == [0.6.1] ✓`
+- the guide's truth bar, checked against the tree: coverage table == `ls lib/*.sh lib/*.py lib/cli/*.sh` (37 == 37), and every public function of the three new modules is named in its section
+
+**The four mutations the spec names** (each applied once, suite run, then `git checkout --` the file; the restore re-verified 118/0):
+
+1. the planner's sort reversed → `✗ planner 1: a 2×2 tab` — `5 passed, 4 failed`
+2. Python's own `round` in place of herdr's rule → `✗ planner 8: rounding — a 25-cell height splits at row 13` — `4 passed, 5 failed`
+3. the pane-count comparison made vacuous (`if false`) → `✗ e2e 9: a pane_count that disagrees with pane list (rc) (want rc=1, got rc=0)` — `76 passed, 2 failed`
+4. a tab's label moved away from its creation → `✗ e2e 5: every creation is followed at once by its label` and `✗ e2e 6: the labels already written stay (want 4, got 2)` — `104 passed, 13 failed`
+
+**Eight more**, same method:
+
+5. the split's wrapper `argv` dropped → `✗ e2e 3: an odd folder arrives as one argv element, byte for byte` — `114 passed, 4 failed`
+6. the close command never printed → `✗ e2e 6: the message prints the close command` — `115 passed, 3 failed`
+7. `--focus false` left off → `✗ e2e 1: every argument of space.new is exact` — `115 passed, 3 failed`
+8. a pane outside the split tree accepted → `✗ planner 9: a pane outside the split tree is refused` — `116 passed, 2 failed`
+9. the planner refusing a `zoomed` tab → `✗ zoomed: a zoomed tab plans like the same tab unzoomed` — `115 passed, 2 failed`
+10. the relative-folder refusal removed → `✗ e2e 9: a relative folder` — `116 passed, 1 failed`
+11. the per-pane verification removed → `✗ e2e 7: a label on the wrong pane fails verification` — `114 passed, 3 failed`
+12. `foreground_cwd // ""` replaced by jq's `//` → `✗ e2e 4: a pane with both fields uses foreground_cwd` — `113 passed, 4 failed`
+
+**Two notes a reviewer should read:**
+
+- The first form of mutation 3 (`!= -1`) made the check always-refuse: the suite went red on twenty collateral cells while the named cell stayed green — a false receipt, caught because the named cell was absent rather than red. Replaced with the vacuous form above. A "check removed" mutation must disable, not invert.
+- `count_is` was called three times before it was defined: under `set -u` without `set -e` those cells printed nothing and the suite read green at 114/0 while three checks did not exist. Found because mutation 4's receipt failed to appear. Fixed; a green run's stderr is now audited empty, and the count went 114 → 118.
+
+**Not verified here:** R1 (a live `herdr pane layout` capture) and R2 (a live run with `hc ls --label` and `herdr-app shot`) — both read a live `herdr` session, so both wait for the operator, before this ticket resolves. Nothing is pushed and no pull request is open: both are the operator's word.

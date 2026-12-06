@@ -1,12 +1,13 @@
 # The `lib/` guide — what every module is for
 
-One canonical answer to "how is `lib/<module>` supposed to be used?": what each of the 34
+One canonical answer to "how is `lib/<module>` supposed to be used?": what each of the 37
 files under `lib/` is for, who consumes it, its contract (sourced vs executed, subcommands
 when it is an entry point), and its public surface. Written for any seat, contributor, or
 curious human; documents the tree **as it is** at commit `e6fc188` (2026-11-08, LIBDOC-1),
 plus what landed after: `lib/tickets.py` (ELIG-1), `lib/gate_timeout.py` (GATE-HERM-2), and
 the startup-resilience arc's additions — `lib/seating.sh` (SEATMOD-1), `worktree_salvage`
-(SALV-1), the console helpers (SEATMOD-2) and `lock_reap_stale` (HYG-1).
+(SALV-1), the console helpers (SEATMOD-2) and `lock_reap_stale` (HYG-1), and the layout mirror
+(MIRROR-1): `lib/mirror.sh`, `lib/mirror_plan.py`, `lib/cli/stampede-mirror.sh`.
 
 Truth bar: every function named below greps in its cited module, every consumer list was
 re-derived from `grep` over the tree, and the coverage table matches `ls lib/*.sh lib/*.py
@@ -57,7 +58,7 @@ with or without `--pr`, or the time-boxed grant that `lib/cli/stampede-autopilot
 `lib/attention.py` decides what the looper looks at next and throttles alerts;
 `lib/telemetry.py` records the whole story as local JSONL (zero network).
 
-## Coverage table (34 files)
+## Coverage table (37 files)
 
 | `arbiter.sh` | core | CAS merge queue: gate, integrate, promote |
 | `attention.py` | exec | looper attention policy: blockers, throttle, next ticket |
@@ -68,6 +69,7 @@ with or without `--pr`, or the time-boxed grant that `lib/cli/stampede-autopilot
 | `cli/stampede-doctor.sh` | cli | `stampede doctor` — diagnostics with remedies |
 | `cli/stampede-headless.sh` | cli | `stampede headless` — unattended batch runner |
 | `cli/stampede-init.sh` | cli | `stampede init` — generate swarm.config.toml |
+| `cli/stampede-mirror.sh` | cli | `stampede mirror` — copy a herdr workspace layout into Herdr.app |
 | `cli/stampede-quota.sh` | cli | `stampede quota` — provider headroom readout |
 | `cli/stampede-setup.sh` | cli | `stampede setup` — guided config wizard |
 | `cli/stampede-status.sh` | cli | `stampede status --rich` — trust dashboard |
@@ -80,6 +82,8 @@ with or without `--pr`, or the time-boxed grant that `lib/cli/stampede-autopilot
 | `headless.sh` | exec | batch subprocess harness, reaping, dead-letters |
 | `layout_engine.sh` | core | herdr tabs and 2×2 pane layout |
 | `lifecycle.sh` | core | workspace discovery, review loop, verify, teardown |
+| `mirror.sh` | core | `stampede mirror` policy: read herdr, plan, build in Herdr.app, verify |
+| `mirror_plan.py` | exec | the layout-mirror planner: a herdr tab's splits become a replay plan |
 | `partition.sh` | core | owns: parsing, overlap checks, leases, drift |
 | `preflight.sh` | core | 9-point dependency verification before launch, then startup hygiene |
 | `profile.sh` | core | target-repo detection, fail-closed profile cache |
@@ -202,6 +206,34 @@ positioning for seats. Touch it only when pane layout changes.
   - `split_pane` — split a pane (direction, ratio, cwd).
   - `tab_by_label` — find or create a labeled tab in a workspace.
   - `check_and_relocate_geometry` — assert/repair the expected pane arrangement.
+
+### `lib/mirror.sh`
+
+The policy of `stampede mirror` (MIRROR-1, ADR 0021): copy one `herdr` workspace's layout into
+Herdr.app as idle shells — read the workspace, check it against itself, plan each tab, build,
+verify. Touch it only when the mirror's contract changes, and together with `CONTEXT.md` §17.
+
+- **Consumers:** `lib/cli/stampede-mirror.sh`. Tests: `test_mirror.sh`.
+- **Contract:** sourced only. `mirror_run WS DRY` (DRY 1 prints the plan and creates nothing).
+  Exit 0 built and verified, 1 any refusal or failure, 2 usage from the wrapper; a refusal or
+  failure ends the process from inside, so the mirror is a command and not a library other
+  code composes. Two underscore helpers, `_mirror_close_hint` and `_mirror_on_exit`, are not
+  surface.
+- **Public functions:**
+  - `mirror_run` — the whole command, in the spec's order of work.
+  - `mirror_check_tools` — `jq`, `herdr`, `herdr-app`, `hc` and a Python interpreter, or a refusal.
+  - `mirror_herdr` — one read-only herdr call, or a refusal naming the call.
+  - `mirror_read` — the three herdr lists, checked against each other, then every folder.
+  - `mirror_plan_tabs` — one layout read per multi-pane tab, then `lib/mirror_plan.py`.
+  - `mirror_check_app` — Herdr.app is there, and no mirror of this workspace is.
+  - `mirror_print_plan` — the plan, always before anything is created.
+  - `mirror_do` — one creating herdr-app command; an error object fails the run.
+  - `mirror_copy` — the map from a source pane to its Herdr.app pane and terminal, plus one entry.
+  - `mirror_label` — the two labels on one terminal, written at once.
+  - `mirror_build_fail` — the exit after the first write: count, close command, exit 1.
+  - `mirror_build` — space, tabs, splits and labels, in that order.
+  - `mirror_verify` — one live labelled terminal per source pane, and no more.
+  - `mirror_refuse` — the exit before the first write.
 
 ### `lib/seating.sh`
 
@@ -453,6 +485,24 @@ vocabulary or the eligibility rules change, and together with `CONTEXT.md` §16.
   DIR` prints `eligible` or `ineligible: REASON` (rc 0, 1, and 2 for no such ticket).
   `claims --repo DIR` lists every ticket holding its `owns:` paths.
 
+### `lib/mirror_plan.py`
+
+The layout-mirror planner (MIRROR-1): one herdr tab's split records become the plan that
+rebuilds the same arrangement with `pane.split`. Touch it only when herdr's `split_rect`
+changes; the rounding rule is herdr 0.9.5's.
+
+- **Consumers:** `lib/mirror.sh` (`mirror_plan_tabs`). Tests: `test_mirror.sh`.
+- **Contract:** executed, pure, standard library only. One JSON object on stdin —
+  `{"layout": <a tab's layout from herdr pane layout>, "folders": {pane_id: folder}}` — and one
+  on stdout: `{"root": {pane, folder}, "splits": [{base, direction, pane, folder}]}`. Exit 1
+  with one line on stderr for a malformed layout. Six underscore helpers are not surface.
+- **Public names:**
+  - `plan` — the plan for one tab, or `Malformed`.
+  - `first_size` — the first child's cells along the split axis, by herdr's rule.
+  - `f32` — the nearest 32-bit float, the arithmetic herdr does.
+  - `Malformed` — the refusal for a layout the planner will not replay.
+  - `main` — the command line.
+
 ## Execution, headless & telemetry
 
 ### `lib/attention.py`
@@ -555,7 +605,7 @@ sync rules change.
 
 ## CLI command modules (`lib/cli/`)
 
-All eleven are convention-dispatched by `bin/stampede`: the file sources, the function
+All twelve are convention-dispatched by `bin/stampede`: the file sources, the function
 `stampede_cmd_<command>` (dashes folded to underscores) runs with the remaining
 arguments. Each wrapper is deliberately thin — policy lives in the module beneath it.
 
@@ -593,6 +643,11 @@ arguments. Each wrapper is deliberately thin — policy lives in the module bene
 - **Purpose:** generate a valid project-local `swarm.config.toml` from detected runtimes
   and presets.
 - **Public function:** `stampede_cmd_init`.
+
+### `lib/cli/stampede-mirror.sh`
+- **Command:** `stampede mirror <herdr-workspace-id> [--dry-run]`
+- **Purpose:** arguments and help for the layout mirror. `_mirror_usage` is not surface.
+- **Public function:** `stampede_cmd_mirror`.
 
 ### `lib/cli/stampede-quota.sh`
 - **Command:** `stampede quota [dir] [--json]`
