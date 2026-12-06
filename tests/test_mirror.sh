@@ -16,6 +16,9 @@ assert_rc() { # WANT LABEL GOT
 }
 has()   { printf '%s' "$1" | grep -qF -- "$2"; }
 lacks() { ! printf '%s' "$1" | grep -qF -- "$2"; }
+count_is() { # WANT LABEL GOT
+  if [[ "$3" == "$1" ]]; then ok "$2"; else bad "$2 (want $1, got ${3:-none})"; fi
+}
 
 # Interpreters resolve with the full PATH first; the cells then run narrowed,
 # the way tests/test_cli_doctor.sh narrows itself.
@@ -364,6 +367,17 @@ def planner_case(PLANNER):
     else:
         bad('planner 8: rounding — a 25-cell height splits at row 13', 'rc=%d err=%s' % (rc, err))
 
+    # 9: a pane that sits at no leaf origin is outside the split tree
+    layout = tab((100, 25),
+                 [('s1', 'down', 0.5, rect(0, 0, 100, 25))],
+                 [('p1', rect(0, 0, 99, 12)), ('p2', rect(0, 13, 99, 12)),
+                  ('p9', rect(1, 1, 98, 10))])
+    rc, out, err = run(layout, folders)
+    if rc == 1 and out is None and 'outside the split tree' in err:
+        ok('planner 9: a pane outside the split tree is refused')
+    else:
+        bad('planner 9: a pane outside the split tree is refused', 'rc=%d err=%s' % (rc, err))
+
 
 # ── the fakes ──────────────────────────────────────────────────────────────
 
@@ -566,6 +580,139 @@ def folders(_PLANNER):
     bad('e2e 4: a pane with only cwd uses it', 'no p5 root line in the plan')
 
 
+# ── the build, inspected ───────────────────────────────────────────────────
+
+@block('happy')
+def happy(_PLANNER):
+    """e2e 1 and 5: the exact ordered log of a full run"""
+    repo = os.environ['REPO']
+    lines = [json.loads(l) for l in
+             Path(os.environ['FAKE_APP_LOG']).read_text().splitlines()]
+    lines = lines[next(i for i, l in enumerate(lines)
+                       if l[:2] == ['herdr-app', 'do']):]
+    lines = lines[:max(i for i, l in enumerate(lines)
+                       if l[:2] == ['hc', 'label']) + 1]
+
+    def kind(line):
+        return line[:3] if line[0] == 'herdr-app' else line[:2]
+
+    want = [['herdr-app', 'do', 'space.new'], ['hc', 'label'],
+            ['herdr-app', 'do', 'tab.new'], ['hc', 'label'],
+            ['herdr-app', 'do', 'tab.new'], ['hc', 'label'],
+            ['herdr-app', 'ls'], ['hc', 'get']]
+    for _ in range(4):
+        want += [['herdr-app', 'do', 'pane.split'], ['hc', 'label']]
+    got = [kind(l) for l in lines]
+    if got == want:
+        ok('e2e 1: the log is the exact ordered sequence')
+    else:
+        bad('e2e 1: the log is the exact ordered sequence', '%r' % got[:6])
+
+    space_new = lines[0]
+    if space_new == ['herdr-app', 'do', 'space.new', '--name', 'stampede',
+                     '--folder', repo, '--tab', 'herd', '--focus', 'false']:
+        ok('e2e 1: every argument of space.new is exact')
+    else:
+        bad('e2e 1: every argument of space.new is exact', '%r' % space_new)
+
+    tab_new = [l for l in lines if kind(l) == ['herdr-app', 'do', 'tab.new']]
+    if tab_new == [['herdr-app', 'do', 'tab.new', '--space', 'sp1',
+                    '--name', 'ops', '--folder', repo, '--focus', 'false'],
+                   ['herdr-app', 'do', 'tab.new', '--space', 'sp1',
+                    '--name', 'logs', '--folder', repo, '--focus', 'false']]:
+        ok('e2e 1: every argument of tab.new is exact, tabs in number order')
+    else:
+        bad('e2e 1: every argument of tab.new is exact, tabs in number order',
+            '%r' % tab_new)
+
+    splits = [json.loads(l[3]) for l in lines
+              if kind(l) == ['herdr-app', 'do', 'pane.split']]
+    shapes = [('right', 'p1', repo + '/.herdr-swarm/worktrees/arch-1'),
+              ('down', 'p1', repo),
+              ('down', 'p4', repo + '/.herdr-swarm/worktrees/arch-2'),
+              ('right', 'p2', repo + '/.herdr-swarm/worktrees/helper')]
+    exact = len(splits) == 4
+    for s, (direction, pane, folder) in zip(splits, shapes):
+        argv = ['/bin/sh', '-c', 'cd -- "$1" && shift && exec "$@"', 'sh',
+                folder] + ['/bin/zsh', '-l']
+        if s != {'direction': direction, 'pane': pane, 'argv': argv}:
+            exact = False
+    if exact:
+        ok('e2e 1: every pane.split object is exact, wrapper argv included')
+    else:
+        bad('e2e 1: every pane.split object is exact, wrapper argv included',
+            '%r' % splits[:1])
+
+    labels = [i for i, l in enumerate(lines) if kind(l) == ['hc', 'label']]
+    adjacent = all(i == 0 or lines[i - 1][:2] == ['herdr-app', 'do']
+                   for i in labels)
+    if adjacent and len(labels) == 7:
+        ok('e2e 5: every creation is followed at once by its label')
+    else:
+        bad('e2e 5: every creation is followed at once by its label')
+
+
+@block('order')
+def order(_PLANNER):
+    """e2e 2 + 5 on a world whose tab list came back out of order"""
+    lines = [json.loads(l) for l in
+             Path(os.environ['FAKE_APP_LOG']).read_text().splitlines()]
+    lines = lines[next(i for i, l in enumerate(lines)
+                       if l[:2] == ['herdr-app', 'do']):]
+
+    def kind(line):
+        return line[:3] if line[0] == 'herdr-app' else line[:2]
+
+    tab_new = [l for l in lines if kind(l) == ['herdr-app', 'do', 'tab.new']]
+    labels_ok = True
+    for i, l in enumerate(lines):
+        if kind(l) == ['hc', 'label']:
+            if not (i == 0 or lines[i - 1][:2] == ['herdr-app', 'do']):
+                labels_ok = False
+    if [t[6] for t in tab_new] == ['ops', 'logs'] and labels_ok \
+            and lines[0][8] == 'herd':
+        ok('e2e 2 + 5: tabs in number order, and every creation followed at once by its label')
+    else:
+        bad('e2e 2 + 5: tabs in number order, and every creation followed at once by its label',
+            '%r' % [t[7] for t in tab_new])
+
+
+@block('odd')
+def odd(_PLANNER):
+    """e2e 3 (review finding 4): an odd folder arrives as one argv element"""
+    repo = os.environ['REPO']
+    want = repo + "/odd -kasey's corner"
+    lines = [json.loads(l) for l in
+             Path(os.environ['FAKE_APP_LOG']).read_text().splitlines()]
+    splits = [json.loads(l[3]) for l in lines
+              if l[:3] == ['herdr-app', 'do', 'pane.split']]
+    for s in splits:
+        if len(s['argv']) > 4 and s['argv'][4] == want \
+                and s['argv'][5:] == ['/bin/zsh', '-l']:
+            ok('e2e 3: an odd folder arrives as one argv element, byte for byte')
+            return
+    bad('e2e 3: an odd folder arrives as one argv element, byte for byte',
+        '%r' % splits[:1])
+
+
+@block('unnamed')
+def unnamed(_PLANNER):
+    """an empty label is omitted from the command, and (unnamed) in the plan"""
+    lines = [json.loads(l) for l in
+             Path(os.environ['FAKE_APP_LOG']).read_text().splitlines()]
+    out = Path(os.environ['SCRATCH'], 'out').read_text()
+    creators = [l for l in lines if l[:2] == ['herdr-app', 'do']]
+    if all('--name' not in l or l[l.index('--name') + 1] != ''
+           for l in creators):
+        ok('unnamed: an empty label is omitted from the command')
+    else:
+        bad('unnamed: an empty label is omitted from the command')
+    if out.count('(unnamed)') >= 2:
+        ok('unnamed: the plan says (unnamed) for the space and the tab')
+    else:
+        bad('unnamed: the plan says (unnamed) for the space and the tab')
+
+
 if __name__ == '__main__':
     if len(sys.argv) < 2:
         print('checks.py BLOCK [BLOCK...] (MIRROR_PLANNER names the planner)',
@@ -703,6 +850,110 @@ has "$(err_text)" 'Herdr.app has no open window — open it and run again.' \
 lacks "$(cat "$FAKE_APP_LOG" 2>/dev/null)" '"do "' \
   && ok 'e2e 9: the window closed (no creating command)' \
   || bad 'e2e 9: the window closed (no creating command)'
+
+echo '==> 4: the command, build: space, tabs, splits, labels, verification'
+
+# e2e 1 + 5: the happy path, and the verification's output
+world base
+run_mirror w2C
+assert_rc 0 'e2e 1: the build exits 0' "$RC"
+run_block 'the happy path' happy
+count_is 7 'e2e 1: the verification prints one line per pane' \
+  "$(out_text | grep -c '✓ w2C:p')"
+has "$(out_text)" '✓ w2C:p1 → t1   stampede / herd' \
+  && ok 'e2e 1: the verification names pane, terminal, space and tab' \
+  || bad 'e2e 1: the verification names pane, terminal, space and tab'
+has "$(out_text)" 'mirrored 7 panes into space stampede (sp1)' \
+  && ok 'e2e 1: the last line holds the count, the space name and its id' \
+  || bad 'e2e 1: the last line holds the count, the space name and its id'
+
+# e2e 9: a second mirror of the same workspace is refused
+run_mirror w2C
+assert_rc 1 'e2e 9: a second mirror is refused (rc)' "$RC"
+has "$(err_text)" 'already mirrored' \
+  && ok 'e2e 9: a second mirror is refused' \
+  || bad 'e2e 9: a second mirror is refused'
+
+# e2e 2 + 5: tabs returned out of order are created in number order
+world base
+"$PY" - "$FAKE_HERDR_STATE" <<'EOF'
+import json, sys
+state = json.load(open(sys.argv[1]))
+state['tabs'] = [state['tabs'][1], state['tabs'][2], state['tabs'][0]]
+json.dump(state, open(sys.argv[1], 'w'))
+EOF
+run_mirror w2C
+assert_rc 0 'e2e 2: the shuffled world builds (rc)' "$RC"
+run_block 'tab order and label timing' order
+
+# e2e 3: an odd folder, byte for byte
+world odd
+run_mirror w2C
+assert_rc 0 'e2e 3: the odd world builds (rc)' "$RC"
+run_block 'the odd folder' odd
+
+# an empty label is omitted; the plan says (unnamed)
+world unnamed
+run_mirror w2C
+assert_rc 0 'unnamed: the unnamed world builds (rc)' "$RC"
+run_block 'empty labels' unnamed
+
+# e2e 6: a mid-build failure (review finding 1) — the second split fails once
+world base
+FAKE_APP_FAIL=pane.split:2 run_mirror w2C
+assert_rc 1 'e2e 6: the failed build exits 1 (rc)' "$RC"
+has "$(err_text)" 'herdr-app do space.close --id sp1 --confirmed true' \
+  && ok 'e2e 6: the message prints the close command' \
+  || bad 'e2e 6: the message prints the close command'
+has "$(err_text)" 'space stampede (sp1)' \
+  && ok 'e2e 6: the message names the space and its id' \
+  || bad 'e2e 6: the message names the space and its id'
+has "$(err_text)" 'stopped after 4 of 7' \
+  && ok 'e2e 6: the message says how many panes were created' \
+  || bad 'e2e 6: the message says how many panes were created'
+count_is 4 'e2e 6: the labels already written stay' \
+  "$(hc ls --label "stampede.mirror.ws=w2C" --json | jq '.terminals | length')"
+run_mirror w2C
+assert_rc 1 'e2e 6: the next run is refused until the space is closed (rc)' "$RC"
+has "$(err_text)" 'already mirrored' \
+  && ok 'e2e 6: the next run is refused until the space is closed' \
+  || bad 'e2e 6: the next run is refused until the space is closed'
+
+# e2e 7: a label that sticks to the wrong pane fails verification although
+# the total is right (the 4th label also lands on t1, which then holds two)
+world base
+FAKE_APP_LABEL_DUP=4 run_mirror w2C
+assert_rc 1 'e2e 7: the wrong-pane label fails verification (rc)' "$RC"
+has "$(err_text)" 'verification found 0 live terminals for pane w2C:p1 (1 expected)' \
+  && ok 'e2e 7: a label on the wrong pane fails verification' \
+  || bad 'e2e 7: a label on the wrong pane fails verification'
+has "$(err_text)" 'space.close' \
+  && ok 'e2e 7: the failure prints the close command too' \
+  || bad 'e2e 7: the failure prints the close command too'
+
+# extra: a created terminal not listed yet fails the verification cleanly
+world base
+FAKE_APP_LS_HIDE_NEWEST=1 run_mirror w2C
+assert_rc 1 'extra: a missing terminal fails cleanly (rc)' "$RC"
+has "$(err_text)" 'verification found 6 live terminals for workspace w2C: 7 expected' \
+  && ok 'extra: a created terminal missing from herdr-app ls fails cleanly' \
+  || bad 'extra: a created terminal missing from herdr-app ls fails cleanly'
+
+# extra: an empty shell argv from the app
+world base
+FAKE_APP_SHELL_ARGV='[]' run_mirror w2C
+assert_rc 1 'extra: an empty shell argv is refused (rc)' "$RC"
+has "$(err_text)" 'shell argv' \
+  && ok 'extra: an empty shell argv is refused' \
+  || bad 'extra: an empty shell argv is refused'
+
+# extra: a label call that dies mid-build
+world base
+FAKE_APP_DIE_ON_LABEL=5 run_mirror w2C
+assert_rc 1 'extra: a dying label fails the run (rc)' "$RC"
+has "$(err_text)" 'space.close' \
+  && ok 'extra: a dying label fails the run with the close command' \
+  || bad 'extra: a dying label fails the run with the close command'
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]]

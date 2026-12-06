@@ -215,6 +215,193 @@ mirror_print_plan() { # the plan, always before anything is created (spec F.1)
         | "    split  \(pad(.base; 10))\(.direction) → \(pad(.pane; 10))\(.folder)"))'
 }
 
+# ── the build ──────────────────────────────────────────────────────────────
+
+_mirror_close_hint() { # the one command that undoes a mirror — printed, never run
+  printf '    herdr-app do space.close --id %s --confirmed true\n' "$MIRROR_SPACE_ID"
+}
+
+_mirror_on_exit() { # a failure the code did not name still exits 1, with the hint
+  local rc=$?
+  if [[ -n "${MIRROR_SPACE_ID:-}" && $rc -ne 0 && $rc -ne 1 ]]; then
+    bad "mirror: the run ended unexpectedly (exit $rc) after the space was created." >&2
+    _mirror_close_hint >&2
+    exit 1
+  fi
+}
+
+mirror_do() { # ARGS... — one creating herdr-app command; an error object fails the run
+  local out rc=0 err
+  out=$(herdr-app "$@") || rc=$?
+  if [[ $rc -ne 0 ]]; then
+    mirror_build_fail "herdr-app $2 exited $rc."
+  fi
+  if ! err=$(printf '%s' "$out" | jq -r '.error.message // empty' 2>/dev/null); then
+    mirror_build_fail "herdr-app $2 did not answer readably."
+  fi
+  if [[ -n "$err" ]]; then
+    mirror_build_fail "herdr-app $2 answered an error: $err"
+  fi
+  printf '%s' "$out"
+}
+
+mirror_copy() { # COPIES PANE TERMINAL TAB [APP_PANE] — the map, plus one entry
+  local copies="${1:-}"
+  [[ -n "$copies" ]] || copies='[]'
+  printf '%s' "$copies" | jq -c --arg p "$2" --arg t "$4" --arg T "$3" \
+    --arg a "${5:-}" '. + [{pane: $p, terminal: $T, tab: $t, app_pane: $a}]'
+}
+
+mirror_label() { # TERMINAL PANE — both labels, at once (review finding 1)
+  local term="$1" pane="$2" rc=0
+  hc label "$term" "stampede.mirror.ws=$MIRROR_WS" "stampede.mirror.pane=$pane" \
+    > /dev/null || rc=$?
+  if [[ $rc -ne 0 ]]; then
+    mirror_build_fail "hc label $term exited $rc. The labels are the record."
+  fi
+}
+
+mirror_build_fail() { # REASON — after the first write: count, close command, exit 1
+  local created=0
+  created=$(printf '%s' "${MIRROR_COPY:-[]}" | jq 'length')
+  bad "mirror: $1" >&2
+  bad "mirror: the run stopped after $created of $MIRROR_TOTAL panes, in space $MIRROR_SPACE_NAME ($MIRROR_SPACE_ID)." >&2
+  bad 'mirror: the next run is refused until it is closed. Close it with:' >&2
+  _mirror_close_hint >&2
+  exit 1
+}
+
+mirror_build() { # spec §4.E.2: space, tabs, splits, labels — in that order
+  local tabs_n i tab_label root_folder root_pane out term first_term listing shell
+  local dir base pane folder app_pane json new_term new_pane split_n j
+  MIRROR_SPACE_ID=""
+  MIRROR_SPACE_NAME="$MIRROR_LABEL"
+  MIRROR_COPY=""
+  MIRROR_TOTAL=$(printf '%s' "$MIRROR_PLAN" | jq '.total')
+  trap '_mirror_on_exit' EXIT
+
+  # 1-2: the space with the first tab (the lowest number), labelled at once.
+  # An empty name is omitted: Herdr names the space after its first
+  # terminal's folder and the tab by its position, which number order keeps.
+  tabs_n=$(printf '%s' "$MIRROR_PLAN" | jq '.tabs | length')
+  tab_label=$(printf '%s' "$MIRROR_PLAN" | jq -r '.tabs[0].label')
+  root_folder=$(printf '%s' "$MIRROR_PLAN" | jq -r '.tabs[0].root.folder')
+  root_pane=$(printf '%s' "$MIRROR_PLAN" | jq -r '.tabs[0].root.pane')
+  if [[ -n "$MIRROR_SPACE_NAME" ]]; then
+    out=$(mirror_do 'do' space.new --name "$MIRROR_SPACE_NAME" \
+                    --folder "$root_folder" --tab "$tab_label" --focus false)
+  else
+    out=$(mirror_do 'do' space.new --folder "$root_folder" \
+                    --tab "$tab_label" --focus false)
+  fi
+  MIRROR_SPACE_ID=$(printf '%s' "$out" | jq -r '.space')
+  term=$(printf '%s' "$out" | jq -r '.terminal')
+  first_term="$term"
+  mirror_label "$term" "$root_pane"
+  MIRROR_COPY=$(mirror_copy "$MIRROR_COPY" "$root_pane" "$term" "$tab_label")
+
+  # 3: every further tab, in number order, labelled at once
+  i=1
+  while (( i < tabs_n )); do
+    tab_label=$(printf '%s' "$MIRROR_PLAN" | jq -r --argjson i "$i" '.tabs[$i].label')
+    root_folder=$(printf '%s' "$MIRROR_PLAN" | jq -r --argjson i "$i" '.tabs[$i].root.folder')
+    root_pane=$(printf '%s' "$MIRROR_PLAN" | jq -r --argjson i "$i" '.tabs[$i].root.pane')
+    if [[ -n "$tab_label" ]]; then
+      out=$(mirror_do 'do' tab.new --space "$MIRROR_SPACE_ID" \
+                      --name "$tab_label" --folder "$root_folder" --focus false)
+    else
+      out=$(mirror_do 'do' tab.new --space "$MIRROR_SPACE_ID" \
+                      --folder "$root_folder" --focus false)
+    fi
+    term=$(printf '%s' "$out" | jq -r '.terminal')
+    mirror_label "$term" "$root_pane"
+    MIRROR_COPY=$(mirror_copy "$MIRROR_COPY" "$root_pane" "$term" "$tab_label")
+    i=$((i + 1))
+  done
+
+  # 4: one ls gives each root's pane; one get gives the app's own shell argv
+  listing=$(herdr-app ls) || mirror_build_fail "herdr-app ls exited with no answer."
+  shell=$(hc get "$first_term" --json | jq -c '.argv')
+  if [[ -z "$shell" || "$shell" == "[]" ]]; then
+    mirror_build_fail "the app's shell argv came back empty. The wrapper needs a shell to exec."
+  fi
+  MIRROR_COPY=$(printf '%s\n%s\n' "$MIRROR_COPY" "$listing" | jq -s -c '
+    .[0] as $c | .[1] as $ls
+    | [($ls.spaces[].tabs[].panes[]) | {terminal: .terminal, app_pane: .id}] as $m
+    | [$c[] | . as $e
+       | ($m | map(select(.terminal == $e.terminal)) | .[0].app_pane // "") as $a
+       | $e + {app_pane: $a}]')
+  if printf '%s' "$MIRROR_COPY" | jq -e '.[] | select(.app_pane == "")' > /dev/null; then
+    mirror_build_fail "a created terminal is missing from herdr-app ls. Close the space and run again."
+  fi
+
+  # 5: the splits, replanned order, each labelled at once
+  i=0
+  while (( i < tabs_n )); do
+    tab_label=$(printf '%s' "$MIRROR_PLAN" | jq -r --argjson i "$i" '.tabs[$i].label')
+    split_n=$(printf '%s' "$MIRROR_PLAN" | jq --argjson i "$i" '.tabs[$i].splits | length')
+    j=0
+    while (( j < split_n )); do
+      dir=$(printf '%s' "$MIRROR_PLAN" | jq -r --argjson i "$i" --argjson j "$j" \
+            '.tabs[$i].splits[$j].direction')
+      base=$(printf '%s' "$MIRROR_PLAN" | jq -r --argjson i "$i" --argjson j "$j" \
+             '.tabs[$i].splits[$j].base')
+      pane=$(printf '%s' "$MIRROR_PLAN" | jq -r --argjson i "$i" --argjson j "$j" \
+             '.tabs[$i].splits[$j].pane')
+      folder=$(printf '%s' "$MIRROR_PLAN" | jq -r --argjson i "$i" --argjson j "$j" \
+               '.tabs[$i].splits[$j].folder')
+      app_pane=$(printf '%s' "$MIRROR_COPY" | jq -r --arg p "$base" \
+                 '.[] | select(.pane == $p) | .app_pane')
+      json=$(jq -cn --arg d "$dir" --arg P "$app_pane" --arg f "$folder" \
+             --argjson s "$shell" \
+             '{direction: $d, pane: $P,
+               argv: (["/bin/sh", "-c", "cd -- \"$1\" && shift && exec \"$@\"",
+                       "sh", $f] + $s)}')
+      out=$(mirror_do 'do' pane.split "$json")
+      new_term=$(printf '%s' "$out" | jq -r '.terminal')
+      new_pane=$(printf '%s' "$out" | jq -r '.pane')
+      mirror_label "$new_term" "$pane"
+      MIRROR_COPY=$(mirror_copy "$MIRROR_COPY" "$pane" "$new_term" "$tab_label" "$new_pane")
+      j=$((j + 1))
+    done
+    i=$((i + 1))
+  done
+}
+
+mirror_verify() { # spec §4.F.2: one live labelled terminal per source pane
+  local total rc=0 n pane term tab k
+  total=$(hc ls --label "stampede.mirror.ws=$MIRROR_WS" --json \
+          | jq 'if (.terminals | type) == "array" then .terminals | length
+                else error("unreadable") end') || rc=$?
+  if [[ $rc -ne 0 ]]; then
+    mirror_build_fail "hc ls did not answer readably during verification."
+  fi
+  if [[ "$total" != "$MIRROR_TOTAL" ]]; then
+    mirror_build_fail "verification found $total live terminals for workspace $MIRROR_WS: $MIRROR_TOTAL expected."
+  fi
+  n=0
+  while (( n < MIRROR_TOTAL )); do
+    pane=$(printf '%s' "$MIRROR_COPY" | jq -r --argjson n "$n" '.[$n].pane')
+    term=$(printf '%s' "$MIRROR_COPY" | jq -r --argjson n "$n" '.[$n].terminal')
+    tab=$(printf '%s' "$MIRROR_COPY" | jq -r --argjson n "$n" '.[$n].tab')
+    k=$(hc ls --label "stampede.mirror.ws=$MIRROR_WS" \
+                  --label "stampede.mirror.pane=$pane" --json \
+        | jq 'if (.terminals | type) == "array" then .terminals | length
+              else error("unreadable") end') || rc=$?
+    if [[ $rc -ne 0 ]]; then
+      mirror_build_fail "hc ls did not answer readably during verification."
+    fi
+    if [[ "$k" != 1 ]]; then
+      mirror_build_fail "verification found $k live terminals for pane $pane (1 expected)."
+    fi
+    good "✓ $pane → $term   $MIRROR_SPACE_NAME / $tab"
+    n=$((n + 1))
+  done
+  good "mirrored $MIRROR_TOTAL panes into space $MIRROR_SPACE_NAME ($MIRROR_SPACE_ID)"
+}
+
+# ── the command ────────────────────────────────────────────────────────────
+
 mirror_run() { # WS DRY(0|1) — the whole command, in the spec's order of work
   MIRROR_WS="$1"
   local dry="$2"
@@ -232,4 +419,7 @@ mirror_run() { # WS DRY(0|1) — the whole command, in the spec's order of work
   fi
   mirror_check_app
   mirror_print_plan
+  mirror_build
+  mirror_verify
+  return 0
 }
