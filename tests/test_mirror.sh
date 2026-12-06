@@ -37,6 +37,8 @@ printf '#!/bin/bash\nexec "%s" "%s/tests/lib/fake_herdr.py" "$@"\n' \
   "$PY" "$ROOT" > "$SCRATCH/bin/herdr"
 chmod +x "$SCRATCH/bin/herdr"
 export PATH="$SCRATCH/bin:/usr/bin:/bin"
+export PYTHON_BIN="$PY"
+export SCRATCH REPO
 
 export FAKE_HERDR_STATE="$SCRATCH/herdr-state.json"
 export FAKE_HERDR_LOG="$SCRATCH/herdr-log.jsonl"
@@ -122,6 +124,9 @@ elif variant == 'odd':
     panes[1]['cwd'] = folders['p2']
 elif variant == 'folder-fields':
     panes[0]['cwd'] = '/an/old/cwd'
+    panes[4]['foreground_cwd'] = ''
+    panes[4]['cwd'] = repo + '/from-cwd'
+    os.makedirs(repo + '/from-cwd', exist_ok=True)
 elif variant == 'unnamed':
     workspaces = [{'workspace_id': 'w2C', 'label': ''}]
     tabs[1]['label'] = ''
@@ -152,6 +157,17 @@ world() { # [VARIANT] — seed the fake herdr and a fresh fake app
   : > "$FAKE_APP_LOG"
   return 0
 }
+
+run_mirror() { # ARGS... — run the real bin/stampede mirror; sets RC, out, err
+  RC=0
+  : > "$SCRATCH/out"
+  : > "$SCRATCH/err"
+  ( cd "$SCRATCH" && "$ROOT/bin/stampede" mirror "$@" ) \
+    > "$SCRATCH/out" 2> "$SCRATCH/err" || RC=$?
+}
+
+out_text() { cat "$SCRATCH/out"; }
+err_text() { cat "$SCRATCH/err"; }
 
 # run_block NAME BLOCK [ARG...] — run one checks.py block, echo its output
 # indented, count its ✓ and ✗ into the suite totals, and never let a block
@@ -526,6 +542,30 @@ def kinds(_PLANNER):
             '%d lines' % len(lines))
 
 
+# ── the folder fields ──────────────────────────────────────────────────────
+
+@block('folders')
+def folders(_PLANNER):
+    """e2e 4 (review finding 2), on the dry-run plan the shell just ran"""
+    out = Path(os.environ['SCRATCH'], 'out').read_text()
+    repo = os.environ['REPO']
+
+    if 'root   w2C:p1' in out and repo + '\n' in out + '\n' \
+            and '/an/old/cwd' not in out:
+        ok('e2e 4: a pane with both fields uses foreground_cwd')
+    else:
+        bad('e2e 4: a pane with both fields uses foreground_cwd')
+
+    for line in out.splitlines():
+        if 'root   w2C:p5' in line:
+            if line.rstrip().endswith(repo + '/from-cwd'):
+                ok('e2e 4: a pane with only cwd uses it')
+            else:
+                bad('e2e 4: a pane with only cwd uses it', line.strip())
+            return
+    bad('e2e 4: a pane with only cwd uses it', 'no p5 root line in the plan')
+
+
 if __name__ == '__main__':
     if len(sys.argv) < 2:
         print('checks.py BLOCK [BLOCK...] (MIRROR_PLANNER names the planner)',
@@ -546,6 +586,123 @@ run_block 'the planner block' planner
 
 echo '==> 2: the fakes'
 run_block 'the fakes block' kinds
+
+echo '==> 3: the command, read side: the plan, the dry run, the refusals'
+
+# e2e 10: usage
+run_mirror
+assert_rc 2 'e2e 10: no id exits 2' "$RC"
+run_mirror w2C and-more
+assert_rc 2 'e2e 10: two positionals exit 2' "$RC"
+run_mirror w2C --bogus
+assert_rc 2 'e2e 10: an unknown flag exits 2' "$RC"
+run_mirror --help > /dev/null 2>&1 || true
+has "$(out_text)" 'usage: stampede mirror' \
+  && ok 'e2e 10: --help prints the usage' \
+  || bad 'e2e 10: --help prints the usage'
+
+# e2e 8: the dry run — the whole plan, nothing created, Herdr.app unchecked
+world base
+run_mirror w2C --dry-run
+assert_rc 0 'e2e 8: the dry run exits 0' "$RC"
+OUT=$(out_text)
+has "$OUT" '▸ Mirror herdr w2C → Herdr.app' \
+  && ok 'e2e 8: the header names the workspace' \
+  || bad 'e2e 8: the header names the workspace'
+has "$OUT" 'space  stampede' && has "$OUT" '(from w2C)' \
+  && ok 'e2e 8: the space line' \
+  || bad 'e2e 8: the space line'
+has "$OUT" "root   w2C:p1    $REPO" \
+  && ok 'e2e 8: the first root line' \
+  || bad 'e2e 8: the first root line'
+has "$OUT" "split  w2C:p1    right → w2C:p2    $REPO/.herdr-swarm/worktrees/arch-1" \
+  && ok 'e2e 8: the first split line, with its folder' \
+  || bad 'e2e 8: the first split line, with its folder'
+has "$OUT" "split  w2C:p2    down → w2C:p3    $REPO/.herdr-swarm/worktrees/arch-2" \
+  && ok 'e2e 8: splits in replanned order' \
+  || bad 'e2e 8: splits in replanned order'
+has "$OUT" "$(printf 'tab    logs%-14s1 pane' '')" \
+  && ok 'e2e 8: a one-pane tab says 1 pane' \
+  || bad 'e2e 8: a one-pane tab says 1 pane'
+has "$OUT" 'dry run: nothing was created, and Herdr.app was not checked.' \
+  && ok 'e2e 8: the dry-run note' \
+  || bad 'e2e 8: the dry-run note'
+if [[ ! -s "$FAKE_APP_LOG" ]]; then
+  ok "e2e 8: the Herdr.app stub's log stays empty"
+else
+  bad "e2e 8: the Herdr.app stub's log stays empty"
+fi
+count_is 5 "e2e 8: five herdr calls, no more (3 lists + 2 layouts)" \
+  "$(wc -l < "$FAKE_HERDR_LOG" | tr -d ' ')"
+
+# e2e 4: the folder fields (review finding 2), on a dry-run plan
+world folder-fields
+run_mirror w2C --dry-run
+assert_rc 0 'e2e 4: the folder-fields world plans' "$RC"
+run_block 'the folder fields' folders
+
+# a zoomed tab plans like the same tab unzoomed
+world zoomed
+run_mirror w2C --dry-run
+assert_rc 0 'zoomed: the dry run exits 0' "$RC"
+has "$(out_text)" "split  w2C:p1    right → w2C:p2" \
+  && ok 'zoomed: a zoomed tab plans like the same tab unzoomed' \
+  || bad 'zoomed: a zoomed tab plans like the same tab unzoomed'
+
+# e2e 9: refusals. Each exits 1, prints one line that says what to do, and
+# leaves the Herdr.app stub untouched (the window-closed probe aside).
+refused() { # NAME WORLD EXPECTED_SUBSTRING [ARGS...]
+  local name="$1" variant="$2" want="$3"; shift 3
+  world "$variant"
+  run_mirror "$@"
+  assert_rc 1 "$name (rc)" "$RC"
+  has "$(err_text)" "$want" && ok "$name" || bad "$name"
+  if [[ ! -s "$FAKE_APP_LOG" ]]; then
+    ok "$name (nothing was sent to Herdr.app)"
+  else
+    if lacks "$(cat "$FAKE_APP_LOG")" '"do "'; then
+      ok "$name (no creating command was sent)"
+    else
+      bad "$name (no creating command was sent)"
+    fi
+  fi
+}
+
+refused 'e2e 9: an unknown workspace' base 'Workspaces that exist: w2C (stampede). Mirror one of those.' w9Z
+refused 'e2e 9: a workspace with no tabs' no-tabs 'Workspace w2C has no tabs. There is nothing to mirror.' w2C
+refused 'e2e 9: a pane with no folder' no-folder 'w2C:p3 has no folder. Go to a folder in that pane and run again.' w2C
+refused 'e2e 9: a folder that does not exist' missing-folder "w2C:p2's folder does not exist:" w2C
+refused 'e2e 9: a pane_count that disagrees with pane list' count-off 'The layout changed while it was read. Run again.' w2C
+refused 'e2e 9: a layout that disagrees with pane list' layout-off 'disagrees with pane list' w2C
+refused 'e2e 9: a malformed layout' malformed 'a leaf at 0,13 has no pane' w2C
+refused 'e2e 9: a relative folder' relative 'has a folder that is not an absolute path' w2C
+world no-workspaces
+run_mirror w2C
+assert_rc 1 'e2e 9: no workspaces at all (rc)' "$RC"
+has "$(err_text)" 'There are no herdr workspaces to mirror.' \
+  && ok 'e2e 9: no workspaces at all' \
+  || bad 'e2e 9: no workspaces at all'
+
+# herdr not answering: a herdr shim that dies on every call
+mkdir -p "$SCRATCH/bin-dead"
+printf '#!/bin/bash\nexit 1\n' > "$SCRATCH/bin-dead/herdr"
+chmod +x "$SCRATCH/bin-dead/herdr"
+world base
+PATH="$SCRATCH/bin-dead:$PATH" run_mirror w2C
+assert_rc 1 'e2e 9: herdr not answering (rc)' "$RC"
+has "$(err_text)" 'did not answer' && ok 'e2e 9: herdr not answering' \
+  || bad 'e2e 9: herdr not answering'
+
+# the window closed (E.1) — the one probe the stub sees before the refusal
+world base
+FAKE_APP_WINDOW_CLOSED=1 run_mirror w2C
+assert_rc 1 'e2e 9: the window closed (rc)' "$RC"
+has "$(err_text)" 'Herdr.app has no open window — open it and run again.' \
+  && ok 'e2e 9: the window closed' \
+  || bad 'e2e 9: the window closed'
+lacks "$(cat "$FAKE_APP_LOG" 2>/dev/null)" '"do "' \
+  && ok 'e2e 9: the window closed (no creating command)' \
+  || bad 'e2e 9: the window closed (no creating command)'
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]]
