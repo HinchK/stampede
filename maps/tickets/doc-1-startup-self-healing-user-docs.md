@@ -2,7 +2,7 @@
 id: DOC-1
 title: "User guide: Startup Self-Healing & Worktree Management"
 type: wayfinder:task
-status: in_progress
+status: resolved
 assignee: docs
 blocked_by: SWEEP-1, SEAT-1, HYG-1
 owns: docs/user-guide.md
@@ -50,3 +50,7 @@ One new section in `docs/user-guide.md`, placed after *Launch*: **Startup self-h
 5. The opening sentence's "nothing is deleted unsaved" became the narrower claim that is true, with the ignored-file exception named.
 
 A claim check maps 81 paths, commands, knobs, branch patterns, quoted messages and code sites from the section to evidence in the tree: 81 passed, 0 failed.
+
+## Resolution (2026-12-06)
+
+Merged in PR #199 (merge `9ccb249`, 2026-12-04): the section and runbook as built in `36d4fc0`, landing on the same merge as HYG-1, so `blocked_by` was satisfied in one go. The claim check (81/81) was re-run on a clean export of the final tip `206c7ee`, which also carries the CHANGELOG entry naming the section and the guide passages brought into line.

@@ -2,7 +2,7 @@
 id: HYG-1
 title: "Startup hygiene: consolidate stale lock and gate-tmp clearance into preflight"
 type: wayfinder:task
-status: in_progress
+status: resolved
 assignee: arch
 blocked_by: SEATMOD-2
 owns: lib/preflight.sh, lib/common.sh, lib/arbiter.sh, herdr-loop-swarm.sh, tests/test_preflight_hygiene.sh, CHANGELOG.md, docs/lib-guide.md
@@ -65,3 +65,7 @@ bash tests/test_preflight_hygiene.sh
 bash tests/test_arbiter.sh && bash tests/test_worktree.sh && bash tests/test_queue_writes.sh   # the reaper move, through its real callers
 make check
 ```
+
+## Resolution (2026-12-06)
+
+Merged in PR #199 (merge `9ccb249`, 2026-12-04), branch tip `206c7ee`. Receipts on that tip: native macOS `make test` 38/38 (363 s — every `✗`/`FAILED:` marker in the green log traced to a passing assertion); mutation harness control green, 13/13 killed, no harness errors; the reaper move through its real callers (`test_arbiter` 165/0, `test_worktree` 80/0, `test_queue_writes` PASS); CI on `206c7ee` (run 47390070049): both legs success, 10 steps each; main's push run on the merge green (run 47395729139). GNU-sim 38/38 with lint at the pin on the last code commit `36d4fc0`; `206c7ee` changes no shell or Python file and its Linux side is covered by the Ubuntu leg on that commit. The two documentation riders — the `CHANGELOG.md` `[Unreleased]` entry and `docs/lib-guide.md` back at its truth bar (claim check 131/131) — landed in `206c7ee`.

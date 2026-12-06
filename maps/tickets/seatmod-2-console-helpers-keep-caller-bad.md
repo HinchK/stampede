@@ -2,7 +2,7 @@
 id: SEATMOD-2
 title: "Console helpers keep the caller's: lib/common.sh must not replace a suite's bad()"
 type: wayfinder:defect
-status: in_progress
+status: resolved
 assignee: arch
 owns: lib/common.sh, tests/test_console_helpers.sh
 ---
@@ -49,5 +49,9 @@ CI over the same window: the macOS leg of every run after 14:52 UTC on 2026-12-0
 
 ```bash
 bash tests/test_console_helpers.sh
-make check   # lint at the CI pin via scripts/ci-local.sh --gnu-sim --strict
+make check   # lint at the CI pin via scripts/ci_local.sh --gnu-sim --strict
 ```
+
+## Resolution (2026-12-06)
+
+Merged in PR #198 (merge `4e688d0`, 2026-12-06); the same commit `0d1e50d` also reached main inside PR #199 (`9ccb249`, 2026-12-04). Receipts: `tests/test_console_helpers.sh` 9/0, with the negative control red against `main`@`4181a88` (4 cells — the defect reproduced); this change alone on its own tree, native macOS `make test` 37/37 and GNU-sim 37/37; with HYG-1, 38/38 on both gates; HYG-1's mutation harness control green, 13/13 killed. CI on #198's head `048af2d`: both legs success, 10 steps each — the macOS leg needed three attempts (cancelled twice with zero steps: no runner assigned, not a test result). On main, `4e688d0`'s own push run was cancelled mid-flight by the newer `4260907` push (both legs already at 10 steps — a concurrency cancel, not a failure); `4260907`, which contains `4e688d0`, is green.
