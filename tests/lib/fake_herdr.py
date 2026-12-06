@@ -3,7 +3,8 @@
 
 Every suite that boots the swarm through herdr runs this behind a shim
 named `herdr` on PATH. State lives in $FAKE_HERDR_STATE (a JSON file:
-workspaces / tabs / panes / agents / next_pane); every invocation is
+workspaces / tabs / panes / agents / next_pane, and `layouts`, a tab's
+`pane layout` record keyed by tab id, for MIRROR-1); every invocation is
 appended to $FAKE_HERDR_LOG as one JSON argv line. Behavior differences
 between suites are environment toggles, never local edits:
 
@@ -91,7 +92,11 @@ def main():
         state['agents'] = [g for g in state['agents'] if g.get('pane_id') != pid]
         emit({'closed': pid})
     elif a[:2] == ['pane', 'layout']:
-        emit({'layout': {'panes': []}})
+        # MIRROR-1: the layout seeded for the pane's tab under `layouts`
+        # when the state has one; today's default otherwise.
+        tab = next((p['tab_id'] for p in state['panes']
+                    if p['pane_id'] == option('--pane')), None)
+        emit({'layout': state.get('layouts', {}).get(tab, {'panes': []})})
     elif a[:2] == ['pane', 'read']:
         text = os.environ.get('FAKE_HERDR_PANE_TEXT', '')
         if text:

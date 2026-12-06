@@ -26,6 +26,16 @@ trap 'rm -rf "$SCRATCH"' EXIT
 mkdir -p "$SCRATCH/bin"
 printf '#!/bin/bash\nexec "%s" "$@"\n' "$REAL_JQ" > "$SCRATCH/bin/jq"
 chmod +x "$SCRATCH/bin/jq"
+# One program behind the herdr-app and hc shims (tests/lib/fake_herdr_app.py),
+# and the shared fake herdr behind its shim, the way the seat suites run it.
+for tool in herdr-app hc; do
+  printf '#!/bin/bash\nexec "%s" "%s/tests/lib/fake_herdr_app.py" %s "$@"\n' \
+    "$PY" "$ROOT" "$tool" > "$SCRATCH/bin/$tool"
+  chmod +x "$SCRATCH/bin/$tool"
+done
+printf '#!/bin/bash\nexec "%s" "%s/tests/lib/fake_herdr.py" "$@"\n' \
+  "$PY" "$ROOT" > "$SCRATCH/bin/herdr"
+chmod +x "$SCRATCH/bin/herdr"
 export PATH="$SCRATCH/bin:/usr/bin:/bin"
 
 export FAKE_HERDR_STATE="$SCRATCH/herdr-state.json"
@@ -34,6 +44,114 @@ export FAKE_APP_STATE="$SCRATCH/app-state.json"
 export FAKE_APP_LOG="$SCRATCH/app-log.jsonl"
 unset FAKE_APP_WINDOW_CLOSED FAKE_APP_FAIL FAKE_APP_DIE_ON_LABEL \
       FAKE_APP_LABEL_DUP FAKE_APP_LS_HIDE_NEWEST FAKE_APP_SHELL_ARGV 2>/dev/null || true
+
+REPO="$SCRATCH/repo"
+
+# seed.py — write the fake herdr's state for one world variant. Folders are
+# real directories under $REPO, because the mirror checks they exist.
+cat > "$SCRATCH/seed.py" <<'PY'
+#!/usr/bin/env python3
+"""seed.py VARIANT REPO — seed $FAKE_HERDR_STATE (MIRROR-1, spec §4.C).
+
+The base world: workspace w2C "stampede", three tabs — herd (4 panes,
+2×2), ops (2 panes, one split right), logs (1 pane) — the shape spec F.1
+prints. Variants change one thing each."""
+import json
+import os
+import sys
+from pathlib import Path
+
+variant, repo = sys.argv[1], sys.argv[2]
+R = {'x': 0, 'y': 0, 'width': 120, 'height': 25}
+
+
+def rect(x, y, w, h):
+    return {'x': x, 'y': y, 'width': w, 'height': h}
+
+
+folders = {
+    'p1': repo, 'p2': repo + '/.herdr-swarm/worktrees/arch-1',
+    'p3': repo + '/.herdr-swarm/worktrees/arch-2', 'p4': repo,
+    'p5': repo, 'p6': repo + '/.herdr-swarm/worktrees/helper', 'p7': repo,
+}
+tabs = [{'tab_id': 't1', 'number': 1, 'label': 'herd', 'pane_count': 4},
+        {'tab_id': 't2', 'number': 2, 'label': 'ops', 'pane_count': 2},
+        {'tab_id': 't3', 'number': 3, 'label': 'logs', 'pane_count': 1}]
+panes = [{'pane_id': p, 'tab_id': 't1' if p in ('p1', 'p2', 'p3', 'p4')
+          else 't2' if p in ('p5', 'p6') else 't3',
+          'foreground_cwd': folders[p], 'cwd': folders[p]}
+         for p in ('p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7')]
+layout_t1 = {'workspace_id': 'w2C', 'tab_id': 't1', 'zoomed': False, 'area': R,
+             'focused_pane_id': 'p1',
+             'panes': [{'pane_id': 'p1', 'focused': True, 'rect': rect(0, 0, 59, 12)},
+                       {'pane_id': 'p4', 'focused': False, 'rect': rect(0, 13, 59, 12)},
+                       {'pane_id': 'p2', 'focused': False, 'rect': rect(60, 0, 59, 12)},
+                       {'pane_id': 'p3', 'focused': False, 'rect': rect(60, 13, 59, 12)}],
+             'splits': [{'id': 's1', 'direction': 'right', 'ratio': 0.5, 'rect': R},
+                        {'id': 's2', 'direction': 'down', 'ratio': 0.5, 'rect': rect(0, 0, 60, 25)},
+                        {'id': 's3', 'direction': 'down', 'ratio': 0.5, 'rect': rect(60, 0, 60, 25)}]}
+layout_t2 = {'workspace_id': 'w2C', 'tab_id': 't2', 'zoomed': False, 'area': dict(R),
+             'focused_pane_id': 'p5',
+             'panes': [{'pane_id': 'p5', 'focused': True, 'rect': rect(0, 0, 65, 24)},
+                       {'pane_id': 'p6', 'focused': False, 'rect': rect(66, 0, 53, 24)}],
+             'splits': [{'id': 's1', 'direction': 'right', 'ratio': 0.55, 'rect': dict(R)}]}
+layouts = {'t1': layout_t1, 't2': layout_t2}
+workspaces = [{'workspace_id': 'w2C', 'label': 'stampede'}]
+
+if variant == 'no-tabs':
+    tabs, panes, layouts = [], [], {}
+elif variant == 'no-folder':
+    panes[2]['foreground_cwd'] = ''
+    panes[2]['cwd'] = ''
+    folders['p3'] = ''
+elif variant == 'missing-folder':
+    folders['p2'] = repo + '/not-there'
+    panes[1]['foreground_cwd'] = folders['p2']
+    panes[1]['cwd'] = folders['p2']
+elif variant == 'count-off':
+    tabs[0]['pane_count'] = 5
+elif variant == 'layout-off':
+    layout_t1['panes'] = [p for p in layout_t1['panes'] if p['pane_id'] != 'p4']
+    layout_t1['panes'].append({'pane_id': 'p9', 'focused': False,
+                               'rect': rect(0, 13, 59, 12)})
+elif variant == 'malformed':
+    layout_t1['panes'][1]['rect'] = rect(0, 14, 59, 11)
+elif variant == 'odd':
+    folders['p2'] = repo + "/odd -kasey's corner"
+    panes[1]['foreground_cwd'] = folders['p2']
+    panes[1]['cwd'] = folders['p2']
+elif variant == 'folder-fields':
+    panes[0]['cwd'] = '/an/old/cwd'
+elif variant == 'unnamed':
+    workspaces = [{'workspace_id': 'w2C', 'label': ''}]
+    tabs[1]['label'] = ''
+elif variant == 'zoomed':
+    layout_t1['zoomed'] = True
+elif variant == 'relative':
+    panes[5]['foreground_cwd'] = 'some/relative/path'
+    folders['p6'] = 'some/relative/path'
+elif variant == 'no-workspaces':
+    workspaces = []
+else:
+    assert variant == 'base', variant
+
+if variant != 'missing-folder':
+    for f in sorted(set(folders.values())):
+        if f.startswith('/'):
+            os.makedirs(f, exist_ok=True)
+
+Path(os.environ['FAKE_HERDR_STATE']).write_text(json.dumps(
+    {'workspaces': workspaces, 'tabs': tabs, 'panes': panes, 'agents': [],
+     'layouts': layouts}))
+PY
+
+world() { # [VARIANT] — seed the fake herdr and a fresh fake app
+  rm -f "$FAKE_HERDR_STATE" "$FAKE_HERDR_LOG" "$FAKE_APP_STATE" "$FAKE_APP_LOG"
+  "$PY" "$SCRATCH/seed.py" "${1:-base}" "$REPO" || { bad "world ${1:-base} seeded"; return 1; }
+  : > "$FAKE_HERDR_LOG"
+  : > "$FAKE_APP_LOG"
+  return 0
+}
 
 # run_block NAME BLOCK [ARG...] — run one checks.py block, echo its output
 # indented, count its ✓ and ✗ into the suite totals, and never let a block
@@ -67,6 +185,7 @@ import json
 import os
 import subprocess
 import sys
+from pathlib import Path
 
 BLOCKS = {}
 FAILED = []
@@ -230,6 +349,183 @@ def planner_case(PLANNER):
         bad('planner 8: rounding — a 25-cell height splits at row 13', 'rc=%d err=%s' % (rc, err))
 
 
+# ── the fakes ──────────────────────────────────────────────────────────────
+
+@block('kinds')
+def kinds(_PLANNER):
+    """the fake Herdr.app and core answer what the mirror calls (spec §4.E)"""
+    env = dict(os.environ)
+
+    def run(cmd, extra=None):
+        e = dict(env)
+        e.update(extra or {})
+        return subprocess.run(cmd, capture_output=True, text=True, env=e)
+
+    def load():
+        return json.loads(Path(os.environ['FAKE_APP_STATE']).read_text())
+
+    Path(os.environ['FAKE_APP_STATE']).unlink(missing_ok=True)
+    Path(os.environ['FAKE_APP_LOG']).unlink(missing_ok=True)
+
+    # 1: status answers, and the closed window refuses like the real app
+    d = run(['herdr-app', 'status'])
+    ok('kinds 1: herdr-app status exits 0') if d.returncode == 0 \
+        else bad('kinds 1: herdr-app status exits 0', 'rc=%d' % d.returncode)
+    d = run(['herdr-app', 'status'], {'FAKE_APP_WINDOW_CLOSED': '1'})
+    if d.returncode == 2 and 'Connection refused' in d.stderr:
+        ok('kinds 2: a closed window exits 2 with the refused line')
+    else:
+        bad('kinds 2: a closed window exits 2 with the refused line',
+            'rc=%d stderr=%r' % (d.returncode, d.stderr.strip()))
+
+    # 3: space.new creates a space, its first tab, a pane and a terminal
+    d = run(['herdr-app', 'do', 'space.new', '--name', 'stampede',
+             '--folder', '/r', '--tab', 'herd', '--focus', 'false'])
+    got = json.loads(d.stdout) if d.returncode == 0 else {}
+    if got == {'space': 'sp1', 'tab': 'tb1', 'terminal': 't1'}:
+        ok('kinds 3: space.new returns space, tab and terminal')
+    else:
+        bad('kinds 3: space.new returns space, tab and terminal',
+            'rc=%d out=%r' % (d.returncode, d.stdout.strip()))
+
+    # 4: tab.new adds a tab to the space, ids monotonic
+    d = run(['herdr-app', 'do', 'tab.new', '--space', 'sp1', '--name', 'ops',
+             '--folder', '/r', '--focus', 'false'])
+    got = json.loads(d.stdout) if d.returncode == 0 else {}
+    if got.get('tab') == 'tb2' and got.get('terminal') == 't2':
+        ok('kinds 4: tab.new returns the next tab and terminal')
+    else:
+        bad('kinds 4: tab.new returns the next tab and terminal',
+            'rc=%d out=%r' % (d.returncode, d.stdout.strip()))
+
+    # 5: pane.split takes one JSON object and answers pane and terminal
+    d = run(['herdr-app', 'do', 'pane.split',
+             json.dumps({'direction': 'right', 'pane': 'p1',
+                         'argv': ['/bin/sh', '-c',
+                                  'cd -- "$1" && shift && exec "$@"',
+                                  'sh', '/odd dir'] + ['/bin/zsh', '-l']})])
+    got = json.loads(d.stdout) if d.returncode == 0 else {}
+    if got.get('pane') == 'p3' and got.get('terminal') == 't3':
+        ok('kinds 5: pane.split answers pane and terminal')
+    else:
+        bad('kinds 5: pane.split answers pane and terminal',
+            'rc=%d out=%r' % (d.returncode, d.stdout.strip()))
+
+    # 6: a split of an unknown pane fails, so a wrong base is caught
+    d = run(['herdr-app', 'do', 'pane.split',
+             json.dumps({'direction': 'right', 'pane': 'p99', 'argv': []})])
+    ok('kinds 6: a split of an unknown pane fails') if d.returncode != 0 \
+        else bad('kinds 6: a split of an unknown pane fails', 'rc=0')
+
+    # 7: pane.split in flag form is refused — the mirror uses the object form
+    d = run(['herdr-app', 'do', 'pane.split', '--direction', 'right',
+             '--pane', 'p1'])
+    ok('kinds 7: pane.split refuses the flag form') if d.returncode != 0 \
+        else bad('kinds 7: pane.split refuses the flag form', 'rc=0')
+
+    # 8: hc ls --json prints the object, not a bare array
+    d = run(['hc', 'ls', '--json'])
+    got = json.loads(d.stdout) if d.returncode == 0 else {}
+    if isinstance(got, dict) and 'terminals' in got \
+            and 'hidden_finished' in got and len(got['terminals']) == 3:
+        ok('kinds 8: hc ls --json prints terminals and hidden_finished')
+    else:
+        bad('kinds 8: hc ls --json prints terminals and hidden_finished',
+            'rc=%d out=%r' % (d.returncode, d.stdout.strip()))
+
+    # 9: labels are exact-match filters on live terminals
+    run(['hc', 'label', 't1', 'x=1'])
+    d = run(['hc', 'ls', '--label', 'x=1', '--json'])
+    got = json.loads(d.stdout)
+    rows = [r['address'] for r in got['terminals']]
+    if rows == ['t1']:
+        ok('kinds 9: hc ls --label is an exact match')
+    else:
+        bad('kinds 9: hc ls --label is an exact match', 'rows=%r' % rows)
+    d = run(['hc', 'ls', '--label', 'x=1', '--label', 'y=2', '--json'])
+    if json.loads(d.stdout)['terminals'] == []:
+        ok('kinds 10: every label given must match')
+    else:
+        bad('kinds 10: every label given must match')
+
+    # 11: a finished terminal is not live
+    st = load()
+    st['terminals'][0]['state'] = 'finished'
+    Path(os.environ['FAKE_APP_STATE']).write_text(json.dumps(st))
+    d = run(['hc', 'ls', '--label', 'x=1', '--json'])
+    if json.loads(d.stdout)['terminals'] == []:
+        ok('kinds 11: only live terminals answer a label filter')
+    else:
+        bad('kinds 11: only live terminals answer a label filter')
+    st['terminals'][0]['state'] = 'live'
+    Path(os.environ['FAKE_APP_STATE']).write_text(json.dumps(st))
+
+    # 12: hc get returns the record with argv and labels
+    d = run(['hc', 'get', 't1', '--json'])
+    got = json.loads(d.stdout) if d.returncode == 0 else {}
+    if got.get('argv') == ['/bin/zsh', '-l'] and got.get('labels') == {'x': '1'}:
+        ok('kinds 12: hc get returns argv and labels')
+    else:
+        bad('kinds 12: hc get returns argv and labels', 'out=%r' % d.stdout.strip())
+
+    # 13: FAKE_APP_SHELL_ARGV overrides the shell argv, even with []
+    d = run(['hc', 'get', 't1', '--json'], {'FAKE_APP_SHELL_ARGV': '["/bin/ksh", "-l"]'})
+    got = json.loads(d.stdout)
+    if got.get('argv') == ['/bin/ksh', '-l']:
+        ok('kinds 13: FAKE_APP_SHELL_ARGV overrides the shell argv')
+    else:
+        bad('kinds 13: FAKE_APP_SHELL_ARGV overrides the shell argv')
+    d = run(['hc', 'get', 't1', '--json'], {'FAKE_APP_SHELL_ARGV': '[]'})
+    if json.loads(d.stdout).get('argv') == []:
+        ok('kinds 14: the shell argv can be empty')
+    else:
+        bad('kinds 14: the shell argv can be empty')
+
+    # 15: FAKE_APP_FAIL fails one do command once, then it works again
+    d = run(['herdr-app', 'do', 'tab.new', '--space', 'sp1', '--name', 'x',
+             '--folder', '/r', '--focus', 'false'], {'FAKE_APP_FAIL': 'tab.new'})
+    first = d.returncode != 0
+    d = run(['herdr-app', 'do', 'tab.new', '--space', 'sp1', '--name', 'x',
+             '--folder', '/r', '--focus', 'false'], {'FAKE_APP_FAIL': 'tab.new'})
+    if first and d.returncode == 0:
+        ok('kinds 15: FAKE_APP_FAIL fails that command once')
+    else:
+        bad('kinds 15: FAKE_APP_FAIL fails that command once',
+            'first_rc_nonzero=%s second_rc=%d' % (first, d.returncode))
+
+    # 16: ids are never reused — the second space is sp2
+    d = run(['herdr-app', 'do', 'space.new', '--name', 'two',
+             '--folder', '/r', '--tab', 'one', '--focus', 'false'])
+    got = json.loads(d.stdout) if d.returncode == 0 else {}
+    if got.get('space') == 'sp2':
+        ok('kinds 16: ids are monotonic and never reused')
+    else:
+        bad('kinds 16: ids are monotonic and never reused', 'out=%r' % d.stdout.strip())
+
+    # 17: herdr-app ls answers the real nesting
+    d = run(['herdr-app', 'ls'])
+    got = json.loads(d.stdout) if d.returncode == 0 else {}
+    try:
+        first_pane = got['spaces'][0]['tabs'][0]['panes'][0]
+        shape = first_pane['terminal'] == 't1' and 'id' in first_pane
+    except (KeyError, IndexError, TypeError):
+        shape = False
+    if shape:
+        ok('kinds 17: herdr-app ls nests spaces, tabs and panes')
+    else:
+        bad('kinds 17: herdr-app ls nests spaces, tabs and panes',
+            'out=%r' % d.stdout.strip())
+
+    # 18: the log holds every call as one JSON argv line, tool name included
+    lines = Path(os.environ['FAKE_APP_LOG']).read_text().splitlines()
+    if lines and all(json.loads(l) and json.loads(l)[0] in ('herdr-app', 'hc')
+                     for l in lines):
+        ok('kinds 18: every call is one JSON argv line in the log')
+    else:
+        bad('kinds 18: every call is one JSON argv line in the log',
+            '%d lines' % len(lines))
+
+
 if __name__ == '__main__':
     if len(sys.argv) < 2:
         print('checks.py BLOCK [BLOCK...] (MIRROR_PLANNER names the planner)',
@@ -247,6 +543,9 @@ PY
 
 echo '==> 1: the planner'
 run_block 'the planner block' planner
+
+echo '==> 2: the fakes'
+run_block 'the fakes block' kinds
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]]
