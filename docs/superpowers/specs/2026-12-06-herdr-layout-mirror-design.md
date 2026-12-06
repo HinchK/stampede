@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-06
 
-**Status:** DRAFT — awaiting operator review
+**Status:** APPROVED (no amendments; operator sign-off 2026-12-06 — §8 binds)
 
 **Authors:** Coordinator (ZCode) & Operator (HinchK)
 
@@ -415,6 +415,36 @@ legs read step by step.
   proceed with that verdict. Choosing Approach C instead deletes the layout read and the planner.
 - The command runs by default and has no undo. Both were proposed defaults and were not
   overruled.
+
+Both are settled in §8.
+
+---
+
+## 8. Operator Sign-off (2026-12-06)
+
+Approved by HinchK with the word `approve`, with no amendments, against the draft text that is
+committed as `c5d872b` (sha256 prefix `3d34382b20f9738f`). §1–§7 stand as proposed except where
+this section says otherwise; **where this section and §1–§7 differ, this section binds.**
+
+### What the approval settles
+
+1. **Approach A, split replay, is the arrangement** (closes the first open item of §7). Decision
+   2 is no longer an assumption. Approach C is not built.
+2. **The command runs by default and has no undo** (closes the second open item of §7).
+   `--dry-run` prints the plan and builds nothing.
+3. **The review's verdict stands as executed.** Findings 1–6 are in the spec. Findings 7 and 8
+   ride with the code (§4.E.2 and §6).
+4. **The two house-rule riders stand** (§6: one ADR, one `CONTEXT.md` entry). They were added
+   beyond the review's verdict and were not struck.
+
+### What the approval does not cover
+
+It covers this spec and the implementation plan written from it. It is not a word to push or to
+merge: the code lands as `MIRROR-1` on a task branch through a pull request
+(`CONTRIBUTING.md`, git safety rule 4). The native `hc` backend (§2, Non-Goals) stays a separate
+spec that nobody has started.
+
+Implementation cut: `MIRROR-1`.
 
 ---
 
