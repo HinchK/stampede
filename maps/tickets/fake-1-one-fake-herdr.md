@@ -2,7 +2,7 @@
 id: FAKE-1
 title: "One fake herdr behind the herdr seam: tests/lib/fake_herdr.py, four suites on shims"
 type: wayfinder:task
-status: in_progress
+status: resolved
 assignee: arch
 owns: tests/lib/fake_herdr.py, tests/test_frontier_launch.sh, tests/test_layout_engine.sh, tests/test_seat_fallback.sh, tests/test_seat_missing.sh, Makefile
 ---
@@ -36,5 +36,9 @@ Four suites embedded ~100-line python fakes that drifted apart:
 ```bash
 bash tests/test_seat_missing.sh && bash tests/test_seat_fallback.sh \
   && bash tests/test_frontier_launch.sh && bash tests/test_layout_engine.sh
-make check   # lint at the CI pin via scripts/ci-local.sh --gnu-sim --strict
+make check   # lint at the CI pin via scripts/ci_local.sh --gnu-sim --strict
 ```
+
+## Resolution (2026-12-06)
+
+Merged in PR #194 (merge `7df32c2`, 2026-12-04T14:52Z), head `aa1b082`. CI on the head run (47352634016): **both legs success with all 10 steps run** — macOS 14:19–14:28 UTC and Ubuntu 14:19–14:25 UTC, before the 14:52 no-runner window that cancelled later macOS legs that day; this change really ran on both platforms. No push run on `main` is associated with the merge commit itself (that window again) — the head run is the CI evidence. Follow-on proof on `main` since: the four rewired suites and every later suite that boots the swarm through the fake (`test_seating.sh`; `test_preflight_hygiene.sh`'s real-boot cell provisions six worktrees on it) are part of the whole-tree gates recorded elsewhere in this arc — native macOS `make test` 38/38 on `206c7ee` among them — and `tests/lib/fake_herdr.py` sits in the Makefile's `py_compile` list, so a syntax slip fails lint (done-criterion 3). Not re-verified for this receipt: the four suites were not run individually again today; their green is the whole-tree runs'.
