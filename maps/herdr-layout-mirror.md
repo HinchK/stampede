@@ -6,7 +6,7 @@ Goal: `stampede mirror <herdr-workspace-id> [--dry-run]` copies one `herdr` work
 
 | Ticket | Scope | Status |
 |---|---|---|
-| [MIRROR-1](tickets/mirror-1-herdr-layout-mirror.md) | the whole spec: planner, command, suite, docs riders | in_progress |
+| [MIRROR-1](tickets/mirror-1-herdr-layout-mirror.md) | the whole spec: planner, command, suite, docs riders | resolved |
 
 One ticket: the planner, the build and the suite prove each other. Not in this map: the native `hc` backend for stampede itself (spec §2, Non-Goals), which is a separate design that nobody has started.
 

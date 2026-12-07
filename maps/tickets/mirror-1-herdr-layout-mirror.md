@@ -2,7 +2,7 @@
 id: MIRROR-1
 title: "stampede mirror: copy one herdr workspace layout into Herdr.app as idle shells"
 type: wayfinder:task
-status: in_progress
+status: resolved
 assignee: arch
 blocked_by: FAKE-1, HYG-1
 owns: lib/cli/stampede-mirror.sh, lib/mirror.sh, lib/mirror_plan.py, tests/test_mirror.sh, tests/lib/fake_herdr_app.py, tests/lib/fake_herdr.py, Makefile, CHANGELOG.md, docs/lib-guide.md, CONTEXT.md, docs/adr/0021-layout-mirror-create-label-replay.md, docs/adr/README.md
@@ -85,4 +85,27 @@ scripts/ci-local.sh --gnu-sim --strict   # lint at the CI pin
 - The first form of mutation 3 (`!= -1`) made the check always-refuse: the suite went red on twenty collateral cells while the named cell stayed green — a false receipt, caught because the named cell was absent rather than red. Replaced with the vacuous form above. A "check removed" mutation must disable, not invert.
 - `count_is` was called three times before it was defined: under `set -u` without `set -e` those cells printed nothing and the suite read green at 114/0 while three checks did not exist. Found because mutation 4's receipt failed to appear. Fixed; a green run's stderr is now audited empty, and the count went 114 → 118.
 
-**Not verified here:** R1 (a live `herdr pane layout` capture) and R2 (a live run with `hc ls --label` and `herdr-app shot`) — both read a live `herdr` session, so both wait for the operator, before this ticket resolves. Nothing is pushed and no pull request is open: both are the operator's word.
+**R1 — a live `herdr pane layout` capture (2026-12-06, workspace `w2C` `_FortBLAST`, tab `w2C:t3`, anchor pane `w2C:p14`):**
+
+```json
+{"area":{"height":54,"width":121,"x":0,"y":0},"zoomed":false,
+ "panes":[{"pane_id":"w2C:p14","rect":{"x":0,"y":0,"width":61,"height":27}},
+          {"pane_id":"w2C:p13","rect":{"x":0,"y":27,"width":61,"height":27}},
+          {"pane_id":"w2C:pZ","rect":{"x":61,"y":0,"width":60,"height":27}},
+          {"pane_id":"w2C:p0","rect":{"x":61,"y":27,"width":60,"height":27}}],
+ "splits":[{"id":"split_0_root","direction":"right","ratio":0.5,"rect":{"x":0,"y":0,"width":121,"height":54}},
+           {"id":"split_1_0","direction":"down","ratio":0.5,"rect":{"x":0,"y":0,"width":61,"height":54}},
+           {"id":"split_2_1","direction":"down","ratio":0.5,"rect":{"x":61,"y":0,"width":60,"height":54}}]}
+```
+
+Closes A.10 exactly as assumed: `splits[].rect` are whole regions in preorder (root, first side, second side), and every pane rect's origin equals its region's origin. The tab also exercises the rounding pin live: width 121 at ratio 0.5 → first child 61, second 60 (half away from zero); Python's `round` would mirror this tab wrongly. And it caught a real bug: live pane ids already carry the workspace (`w2C:p14`), so ids must pass through verbatim — fixed in `06eff4b`, with the suite's seed brought to the same convention.
+
+**R2 — a real run (2026-12-06, Herdr.app open, `stampede mirror w2C` from this branch):**
+
+- exit `0`; last line `mirrored 13 panes into space _FortBLAST (sp57c03e48bd04aec736c5e32709914f16)`; the verification printed one `✓` line per pane (`w2C:p1 → t2k … w2C:pX → t2z`).
+- `hc ls --label stampede.mirror.ws=w2C --json` → **13 live terminals** (hidden_finished 7, the earlier closed half-build).
+- `herdr-app shot`: the space shows 4 tabs with the workspace's exact tab names; tab 1 (`1 · _FortBLAST`) shows its single pane; tab 2 shows a **2×2 grid**, the bottom-left pane in `~/_FortBLAST/.herdr-swarm/worktrees/helper-stampede` on its swarm branch — matching the plan line for `w2C:p13`. Shots: `mirror-r2c.png`, `mirror-r2-2x2.png` (kept in the session's visualization folder).
+- The first live attempt stopped cleanly at the exit guard (`herdr-app ls` answers `tabs[].terminals[]`, not the fake's invented `tabs[].panes[]`) and printed the close command; the half-built space was closed with that command and the shape fixed in `5392249` — the guard and the refusal both did their jobs on a real failure.
+- The mirrored space is left open for the operator to look at; closing it (`herdr-app do space.close --id sp57c03e… --confirmed true`) is the operator's act, and until then a second mirror of `w2C` is refused.
+
+Resolved 2026-12-06 on the branch; the pull request carries this state. Nothing merged: the merge is the operator's word.
