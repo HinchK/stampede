@@ -536,14 +536,14 @@ def kinds(_PLANNER):
     d = run(['herdr-app', 'ls'])
     got = json.loads(d.stdout) if d.returncode == 0 else {}
     try:
-        first_pane = got['spaces'][0]['tabs'][0]['panes'][0]
-        shape = first_pane['terminal'] == 't1' and 'id' in first_pane
+        first = got['spaces'][0]['tabs'][0]['terminals'][0]
+        shape = first['terminal'] == 't1' and 'pane' in first
     except (KeyError, IndexError, TypeError):
         shape = False
     if shape:
-        ok('kinds 17: herdr-app ls nests spaces, tabs and panes')
+        ok('kinds 17: herdr-app ls nests spaces, tabs and terminals')
     else:
-        bad('kinds 17: herdr-app ls nests spaces, tabs and panes',
+        bad('kinds 17: herdr-app ls nests spaces, tabs and terminals',
             'out=%r' % d.stdout.strip())
 
     # 18: the log holds every call as one JSON argv line, tool name included

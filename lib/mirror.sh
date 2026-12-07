@@ -320,7 +320,7 @@ mirror_build() { # spec §4.E.2: space, tabs, splits, labels — in that order
   fi
   MIRROR_COPY=$(printf '%s\n%s\n' "$MIRROR_COPY" "$listing" | jq -s -c '
     .[0] as $c | .[1] as $ls
-    | [($ls.spaces[].tabs[].panes[]) | {terminal: .terminal, app_pane: .id}] as $m
+    | [($ls.spaces[].tabs[].terminals[]) | {terminal: .terminal, app_pane: .pane}] as $m
     | [$c[] | . as $e
        | ($m | map(select(.terminal == $e.terminal)) | .[0].app_pane // "") as $a
        | $e + {app_pane: $a}]')
@@ -387,7 +387,7 @@ mirror_verify() { # spec §4.F.2: one live labelled terminal per source pane
     if [[ "$k" != 1 ]]; then
       mirror_build_fail "verification found $k live terminals for pane $pane (1 expected)."
     fi
-    good "✓ $pane → $term   $MIRROR_SPACE_NAME / $tab"
+    good "$pane → $term   $MIRROR_SPACE_NAME / $tab"
     n=$((n + 1))
   done
   good "mirrored $MIRROR_TOTAL panes into space $MIRROR_SPACE_NAME ($MIRROR_SPACE_ID)"

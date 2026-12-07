@@ -117,8 +117,8 @@ def main():
         if a[:1] == ['ls']:
             emit({'spaces': [
                 {'id': s['id'], 'name': s['name'], 'tabs': [
-                    {'id': t['id'], 'name': t['name'], 'panes': [
-                        {'id': p['id'], 'terminal': p['terminal']}
+                    {'id': t['id'], 'name': t['name'], 'terminals': [
+                        {'terminal': p['terminal'], 'pane': p['id']}
                         for p in state['panes'] if p['tab'] == t['id']]}
                     for t in state['tabs'] if t['space'] == s['id']]}
                 for s in state['spaces']]})
