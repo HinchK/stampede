@@ -75,30 +75,30 @@ def rect(x, y, w, h):
 
 
 folders = {
-    'p1': repo, 'p2': repo + '/.herdr-swarm/worktrees/arch-1',
-    'p3': repo + '/.herdr-swarm/worktrees/arch-2', 'p4': repo,
-    'p5': repo, 'p6': repo + '/.herdr-swarm/worktrees/helper', 'p7': repo,
+    'w2C:p1': repo, 'w2C:p2': repo + '/.herdr-swarm/worktrees/arch-1',
+    'w2C:p3': repo + '/.herdr-swarm/worktrees/arch-2', 'w2C:p4': repo,
+    'w2C:p5': repo, 'w2C:p6': repo + '/.herdr-swarm/worktrees/helper', 'w2C:p7': repo,
 }
 tabs = [{'tab_id': 't1', 'number': 1, 'label': 'herd', 'pane_count': 4},
         {'tab_id': 't2', 'number': 2, 'label': 'ops', 'pane_count': 2},
         {'tab_id': 't3', 'number': 3, 'label': 'logs', 'pane_count': 1}]
-panes = [{'pane_id': p, 'tab_id': 't1' if p in ('p1', 'p2', 'p3', 'p4')
-          else 't2' if p in ('p5', 'p6') else 't3',
+panes = [{'pane_id': p, 'tab_id': 't1' if p in ('w2C:p1', 'w2C:p2', 'w2C:p3', 'w2C:p4')
+          else 't2' if p in ('w2C:p5', 'w2C:p6') else 't3',
           'foreground_cwd': folders[p], 'cwd': folders[p]}
-         for p in ('p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7')]
+         for p in ('w2C:p1', 'w2C:p2', 'w2C:p3', 'w2C:p4', 'w2C:p5', 'w2C:p6', 'w2C:p7')]
 layout_t1 = {'workspace_id': 'w2C', 'tab_id': 't1', 'zoomed': False, 'area': R,
-             'focused_pane_id': 'p1',
-             'panes': [{'pane_id': 'p1', 'focused': True, 'rect': rect(0, 0, 59, 12)},
-                       {'pane_id': 'p4', 'focused': False, 'rect': rect(0, 13, 59, 12)},
-                       {'pane_id': 'p2', 'focused': False, 'rect': rect(60, 0, 59, 12)},
-                       {'pane_id': 'p3', 'focused': False, 'rect': rect(60, 13, 59, 12)}],
+             'focused_pane_id': 'w2C:p1',
+             'panes': [{'pane_id': 'w2C:p1', 'focused': True, 'rect': rect(0, 0, 59, 12)},
+                       {'pane_id': 'w2C:p4', 'focused': False, 'rect': rect(0, 13, 59, 12)},
+                       {'pane_id': 'w2C:p2', 'focused': False, 'rect': rect(60, 0, 59, 12)},
+                       {'pane_id': 'w2C:p3', 'focused': False, 'rect': rect(60, 13, 59, 12)}],
              'splits': [{'id': 's1', 'direction': 'right', 'ratio': 0.5, 'rect': R},
                         {'id': 's2', 'direction': 'down', 'ratio': 0.5, 'rect': rect(0, 0, 60, 25)},
                         {'id': 's3', 'direction': 'down', 'ratio': 0.5, 'rect': rect(60, 0, 60, 25)}]}
 layout_t2 = {'workspace_id': 'w2C', 'tab_id': 't2', 'zoomed': False, 'area': dict(R),
-             'focused_pane_id': 'p5',
-             'panes': [{'pane_id': 'p5', 'focused': True, 'rect': rect(0, 0, 65, 24)},
-                       {'pane_id': 'p6', 'focused': False, 'rect': rect(66, 0, 53, 24)}],
+             'focused_pane_id': 'w2C:p5',
+             'panes': [{'pane_id': 'w2C:p5', 'focused': True, 'rect': rect(0, 0, 65, 24)},
+                       {'pane_id': 'w2C:p6', 'focused': False, 'rect': rect(66, 0, 53, 24)}],
              'splits': [{'id': 's1', 'direction': 'right', 'ratio': 0.55, 'rect': dict(R)}]}
 layouts = {'t1': layout_t1, 't2': layout_t2}
 workspaces = [{'workspace_id': 'w2C', 'label': 'stampede'}]
@@ -108,23 +108,23 @@ if variant == 'no-tabs':
 elif variant == 'no-folder':
     panes[2]['foreground_cwd'] = ''
     panes[2]['cwd'] = ''
-    folders['p3'] = ''
+    folders['w2C:p3'] = ''
 elif variant == 'missing-folder':
-    folders['p2'] = repo + '/not-there'
-    panes[1]['foreground_cwd'] = folders['p2']
-    panes[1]['cwd'] = folders['p2']
+    folders['w2C:p2'] = repo + '/not-there'
+    panes[1]['foreground_cwd'] = folders['w2C:p2']
+    panes[1]['cwd'] = folders['w2C:p2']
 elif variant == 'count-off':
     tabs[0]['pane_count'] = 5
 elif variant == 'layout-off':
-    layout_t1['panes'] = [p for p in layout_t1['panes'] if p['pane_id'] != 'p4']
+    layout_t1['panes'] = [p for p in layout_t1['panes'] if p['pane_id'] != 'w2C:p4']
     layout_t1['panes'].append({'pane_id': 'p9', 'focused': False,
                                'rect': rect(0, 13, 59, 12)})
 elif variant == 'malformed':
     layout_t1['panes'][1]['rect'] = rect(0, 14, 59, 11)
 elif variant == 'odd':
-    folders['p2'] = repo + "/odd -kasey's corner"
-    panes[1]['foreground_cwd'] = folders['p2']
-    panes[1]['cwd'] = folders['p2']
+    folders['w2C:p2'] = repo + "/odd -kasey's corner"
+    panes[1]['foreground_cwd'] = folders['w2C:p2']
+    panes[1]['cwd'] = folders['w2C:p2']
 elif variant == 'folder-fields':
     panes[0]['cwd'] = '/an/old/cwd'
     panes[4]['foreground_cwd'] = ''
@@ -137,7 +137,7 @@ elif variant == 'zoomed':
     layout_t1['zoomed'] = True
 elif variant == 'relative':
     panes[5]['foreground_cwd'] = 'some/relative/path'
-    folders['p6'] = 'some/relative/path'
+    folders['w2C:p6'] = 'some/relative/path'
 elif variant == 'no-workspaces':
     workspaces = []
 else:

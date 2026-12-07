@@ -77,8 +77,7 @@ def folder: if (.foreground_cwd // "") != "" then .foreground_cwd
                     | [$panes[] | select(.tab_id == $tab.tab_id)] as $here
                     | {label: ($tab.label // ""),
                        count: ($tab.pane_count // 0),
-                       panes: [$here[]
-                               | {pane: "\($W):\(.pane_id)", folder: folder}]}]}}
+                       panes: [$here[] | {pane: .pane_id, folder: folder}]}]}}
   end'
 
 mirror_refuse() { # REASON — one line, nothing created, exit 1
@@ -153,29 +152,23 @@ mirror_plan_tabs() { # MIRROR_TABS in, the whole plan out (MIRROR_PLAN)
       plan=$(printf '%s' "$MIRROR_TABS" | jq -c --argjson i "$i" \
              '{label: .[$i].label, count: .[$i].count, root: .[$i].panes[0], splits: []}')
     else
-      first=$(printf '%s' "$MIRROR_TABS" | jq -r --argjson i "$i" --arg W "$MIRROR_WS" \
-              '.[$i].panes[0].pane | sub("^" + $W + ":"; "")')
+      first=$(printf '%s' "$MIRROR_TABS" | jq -r --argjson i "$i" '.[$i].panes[0].pane')
       layout=$(mirror_herdr pane layout --pane "$first")
       answer=$(printf '%s' "$layout" | jq -c '.result.layout // empty')
       [[ -n "$answer" ]] \
         || mirror_refuse "herdr pane layout did not answer for tab $tab_label. Run again."
       same=$(printf '%s\n%s\n' "$answer" \
-             "$(printf '%s' "$MIRROR_TABS" | jq -c --argjson i "$i" --arg W "$MIRROR_WS" \
-               '[.[$i].panes[].pane | sub("^" + $W + ":"; "")]')" \
+             "$(printf '%s' "$MIRROR_TABS" | jq -c --argjson i "$i" \
+               '[.[$i].panes[].pane]')" \
              | jq -s '(.[0].panes | map(.pane_id) | sort) == (.[1] | sort)')
       [[ "$same" == true ]] \
         || mirror_refuse "The layout of tab $tab_label disagrees with pane list. The layout changed while it was read. Run again."
-      folders=$(printf '%s' "$MIRROR_TABS" | jq -c --argjson i "$i" --arg W "$MIRROR_WS" \
-                '.[$i].panes | map({(.pane | sub("^" + $W + ":"; "")): .folder}) | add // {}')
+      folders=$(printf '%s' "$MIRROR_TABS" | jq -c --argjson i "$i" \
+                '.[$i].panes | map({(.pane): .folder}) | add // {}')
       req=$(jq -cn --argjson L "$answer" --argjson F "$folders" '{layout: $L, folders: $F}')
       plan=$(printf '%s' "$req" | "$PYTHON_BIN" "$MIRROR_ROOT/mirror_plan.py" 2>&1) \
         || mirror_refuse "tab $tab_label: $plan"
-      plan=$(printf '%s' "$plan" | jq -c --arg W "$MIRROR_WS" '
-        def pfx: $W + ":" + .;
-        walk(if type == "object"
-             then (if has("pane") then .pane |= pfx else . end)
-                  | (if has("base") then .base |= pfx else . end)
-             else . end)')
+      plan=$(printf '%s' "$plan" | jq -c '.')
       plan=$(jq -cn --argjson t "$plan" --arg l "$tab_label" --argjson c "$tab_count" \
              '$t + {label: $l, count: $c}')
     fi
