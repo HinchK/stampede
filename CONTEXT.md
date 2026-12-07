@@ -93,6 +93,11 @@ The single answer to "may this ticket be dispatched now, to this role or seat, u
 - **Assignee**: `human` is never dispatchable; a role is dispatchable only to a seat with that role; a seat is dispatchable only to that seat. Choosing *which* eligible seat gets the ticket is the dispatcher's job, not part of eligibility. `arch` is the canonical ticket spelling of the architect role (likewise `agy-docs` for docs and `agy-gh` for gh); an assignee that names neither a role nor a seat is ineligible.
 - **_Avoid_**: _Avoid_ treating an intake status (e.g. `queued`) as a claim on paths; _Avoid_ reading ticket fields from the ticket body; _Avoid_ deriving a ticket's id from its filename; _Avoid_ a dispatch path that applies its own eligibility rule.
 
+### 17. Layout Mirror
+The one command that copies a `herdr` workspace's layout into Herdr.app as idle shells (`stampede mirror <herdr-workspace-id> [--dry-run]`, ADR 0021). It reads the workspace with four read-only `herdr` calls, rebuilds each tab's split tree, and creates a space, the same tabs in the same order and the same panes in the same places: one login shell per pane, in that pane's folder. Every created terminal carries the labels `stampede.mirror.ws` and `stampede.mirror.pane`, written at once. They are the record, the "already mirrored" check and the verification. Nothing runs, moves, is typed or is closed, and no file is written.
+- **Implementation**: [`lib/cli/stampede-mirror.sh`](lib/cli/stampede-mirror.sh), [`lib/mirror.sh`](lib/mirror.sh), [`lib/mirror_plan.py`](lib/mirror_plan.py), [ADR 0021](docs/adr/0021-layout-mirror-create-label-replay.md).
+- **_Avoid_**: _Avoid_ moving or re-launching a process between `herdr` and Herdr.app — a terminal cannot cross, so create a new one; _Avoid_ closing a space, tab or terminal from the mirror (print the close command and leave it to the operator); _Avoid_ a receipt file or a write to `seats.json` for a mirror (the labels are the record); _Avoid_ typing a folder into a fresh shell (the folder travels in the program's own start-up arguments).
+
 ## Architectural Interaction Matrix
 
 ```

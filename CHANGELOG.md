@@ -11,6 +11,13 @@ pre-1.0: the public surface is not frozen.
 ## [Unreleased]
 
 ### Added
+- **`stampede mirror <herdr-workspace-id> [--dry-run]`** (MIRROR-1, ADR 0021): copy one `herdr` workspace's layout
+  into Herdr.app as idle shells — a space named after the workspace, the same tabs in the same order, the same panes
+  in the same places, one login shell per pane in that pane's folder. The arrangement is replayed from
+  `herdr pane layout` with `do pane.split`. The `herdr` workspace is only read; nothing runs, moves, is typed or is
+  closed. Every created terminal carries `stampede.mirror.ws` and `stampede.mirror.pane` labels, written at once:
+  they are the record, and a second mirror of the same workspace is refused while they are live. A failed build
+  prints the command that closes its space and never runs it. Exit 0 built and verified, 1 refused or failed, 2 usage.
 - **`stampede up` reconciles the worktree pool before seating** (SWEEP-1, design §4.A). Before the seating loop,
   the supervisor runs `scripts/worktree-sweep.sh --apply --force --swarm-only --slug <slug>` behind a step banner;
   a nonzero sweep exit fails the boot closed. A crashed or interrupted swarm boots clean on the next start with no
