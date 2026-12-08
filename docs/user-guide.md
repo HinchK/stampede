@@ -372,16 +372,18 @@ headless batch mode retains its own in-batch drain behavior when you choose
 that separate command.
 
 The integration test must leave HEAD and tracked or visible untracked files
-unchanged. A successful test exit with a changed tree is handed back with its
-gate log, and the integration ref stays unchanged. New GREEN arrivals can
-enter the queue while an integration test is running.
+unchanged. A tree that is not the candidate before the suite is handed back
+with no gate log. A successful test exit with a changed tree is handed back
+with its gate log, and the integration ref stays unchanged. New GREEN
+arrivals can enter the queue while an integration test is running.
 
 An integration gate that times out or cannot run reports `UNDETERMINED`.
 The candidate stays queued and the drain stops at that ticket. The queue
 record and telemetry trace carry the reason, plus the exit code and log when
 available. Fix the test environment or timeout setting, then run `drain`
 again to test the same candidate. A failing assertion produces `RED` and
-returns the ticket to the worker for repair.
+returns the ticket to the worker for repair. Drain continues with the
+tickets behind a handed-back tree or a `RED` record.
 
 ## Run everything automatically (autopilot)
 

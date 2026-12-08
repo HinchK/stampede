@@ -554,7 +554,7 @@ Touch it when batch execution or dead-letter policy changes.
   - `headless_status` / `headless_kill` / `headless_reap` — lifecycle of one worker.
   - `headless_attempt_count` — a ticket's conclusive-failure count from the session log.
   - `headless_deadletter_due` / `dead_letter_record` / `headless_deadletter_count` — the dead-letter queue.
-  - `headless_drain_and_release` — enqueue, drain, release the lease for a finished ticket.
+  - `headless_drain_and_release` — drain records already queued, then release leases whose tickets integrated.
 
 ### `lib/briefs.sh`
 

@@ -118,7 +118,7 @@ seat branch, and never writes the base branch. `main` moves only by human `promo
 root worktree**, or a PR. Moving a checked-out branch from outside its worktree leaves that checkout staging a reversal.
 
 **Partition and leases.** `lib/partition.sh` reads a comma-separated `owns:` line from a ticket's frontmatter (the
-frontmatter parser is line-based, so a YAML list would silently vanish) and refuses to co-dispatch tickets whose paths
+frontmatter parser is line-based; a YAML list is marked malformed and the dispatch is refused) and refuses to co-dispatch tickets whose paths
 overlap. A lease in `.herdr-swarm/leases.json` is held until the ticket **integrates**, not until its verdict is green —
 releasing at green would let the next worker branch from a base missing that work.
 

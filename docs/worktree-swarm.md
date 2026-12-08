@@ -151,8 +151,8 @@ A green verdict enqueues the gated sha. `arbiter_drain` merges that sha — not 
       │                 │
       ▼                 ▼
 [Integration ref    [That record is resolved;
- advances]           the ref stays. A conflict
-                     goes back to the worker]
+ advances]           the ref stays. Conflict
+                     and RED go back]
 ```
 
 ### Arbiter Rules:
