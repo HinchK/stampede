@@ -128,7 +128,7 @@ Touch it when integration ordering, the queue's JSONL records, or the promote ga
   - `arbiter_enqueue` — append a `(ticket, seat, sha)` queued record; refuses a sha another ticket holds (ARB-DUP-1).
   - `arbiter_enqueue_and_drain` — enqueue then drain in one call.
   - `arbiter_queued_count` — number of queued records.
-  - `arbiter_drain` — when `TEST_CMD` is runnable, gate each queued tip, then fast-forward the integration ref and record outcomes; with `TEST_CMD` unset, `none`, or `true`, advance the ref with no suite. Keeps going past conflicts (#172).
+  - `arbiter_drain` — when `TEST_CMD` is runnable, gate the combined tree (the queued sha when it already contains the integration tip, otherwise the `--no-ff` merge commit), then advance the integration ref with `update-ref <ref> <new> <expected-old>` and record outcomes; with `TEST_CMD` unset, `none`, or `true`, that same compare-and-swap runs with no suite. A record left `conflict` or `integration_red` is resolved and the pass continues; any other failure stops it (#172).
   - `arbiter_pr_body` — render the PR body file from queue history.
   - `arbiter_grant_session` / `arbiter_revoke_session` — time-boxed promote grant and its revocation.
   - `arbiter_promote` — fast-forward the base branch inside the root checkout (human gate; `--pr` pushes the integration branch and opens a PR).

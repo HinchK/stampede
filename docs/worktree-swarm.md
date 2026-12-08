@@ -130,8 +130,8 @@ The supervisor daemon ([`loop-bot-herd.sh`](../loop-bot-herd.sh)) evaluates each
 3. **Suite Gate Execution**: `lib/common.sh` `gate_exec` runs `TEST_CMD` in that worktree under an allowlist (`PATH`, `HOME`, `CI=true`, the gate's `TMPDIR`, and names listed in the profile's `TOOLCHAIN_VARS`).
 4. **Verification Criteria**:
    - Before the suite, and again after it, `HEAD` must be the declared SHA and the tree must be pristine. Untracked files count as drift (`stale` before the run, `invalidated` if the tree moves during it).
-   - The suite exit code must be `0`. A non-zero exit is `RED`. There is no separate test-count check.
-5. **Logging**: The verdict is recorded in `.herdr-swarm/session-verdicts.jsonl`. The line names the seat, the sha, and the suite result (`green`, `RED`, `stale`, `invalidated`).
+   - The suite exit code must be `0`. A non-zero exit is `RED`, or `base_red` when the merge-base of that sha fails the suite too. There is no separate test-count check. When the suite gate is off, or `TEST_CMD` is not runnable, the suite is not run and the record is `skipped`.
+5. **Logging**: The verdict is recorded in `.herdr-swarm/session-verdicts.jsonl`. The line names the seat, the sha, and the `suite` field (`green`, `RED`, `stale`, `invalidated`, `base_red`, `dead_letter`, `skipped`). `_headless_deadletter` appends a `dead_letter` line. The inline gate writes `RED` or `invalidated` before that append; a background reap writes `dead_letter` on its own line when the ceiling replaced that result. A headless base failure does the same, so its own line is `dead_letter` rather than `base_red`.
 
 ---
 
