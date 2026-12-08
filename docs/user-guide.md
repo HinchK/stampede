@@ -31,8 +31,9 @@ non-seat project settings, including the reviewer loop, plus the reviewer seat.
 
 The launcher reads the repository's configuration. Standing briefs are
 rendered from Stampede's installed templates, so the target repository does
-not need its own `briefs/` directory. All model seats in a new setup use
-isolated worktrees; only the human moves the base branch.
+not need its own `briefs/` directory. A new setup isolates every model seat
+except the bounded looper, which stays in the repository root; only the
+human moves the base branch.
 
 ## Launch
 
