@@ -30,14 +30,14 @@ flowchart TD
     end
 
     subgraph Worktrees ["Isolated Git Worktrees (.herdr-swarm/worktrees/)"]
-        subgraph WT0 ["Worktree (.herdr-swarm/worktrees/pm)"]
-            PM["🎩 pm\nBranch: swarm/kultivait/pm"]
+        subgraph WT0 ["Worktree (.herdr-swarm/worktrees/pm-kultivait)"]
+            PM["🎩 pm-kultivait\nBranch: swarm/kultivait/pm-kultivait"]
         end
-        subgraph WT1 ["Worktree (.herdr-swarm/worktrees/arch_1)"]
-            Arch["📐 arch-1-kultivait (OpenCode)\nBranch: swarm/kultivait/arch_1"]
+        subgraph WT1 ["Worktree (.herdr-swarm/worktrees/arch-1-kultivait)"]
+            Arch["📐 arch-1-kultivait (OpenCode)\nBranch: swarm/kultivait/arch-1-kultivait"]
         end
-        subgraph WT2 ["Worktree (.herdr-swarm/worktrees/docs)"]
-            Docs["📝 docs-kultivait (AGY)\nBranch: swarm/kultivait/docs"]
+        subgraph WT2 ["Worktree (.herdr-swarm/worktrees/docs-kultivait)"]
+            Docs["📝 docs-kultivait (AGY)\nBranch: swarm/kultivait/docs-kultivait"]
         end
     end
 
@@ -53,14 +53,14 @@ flowchart TD
 
 ### Topology Principles:
 1. **Root Anchors**: The bounded looper stays in `$PWD` on the base branch, with the agentless Logs-tab panes (telemetry-stream, supervisor, worklog, and the handoff tail, or the routing proxy when `[proxy]` is enabled). A new `stampede setup` sets `worktree = true` on every other role (`pm`, `gh`, `docs`, architect, `helper`).
-2. **Worker Isolation**: Each isolated seat gets a directory under `.herdr-swarm/worktrees/<seat>` on branch `swarm/<slug>/<seat>`, where `<seat>` is the seat key (`arch_1`, `pm`, …).
+2. **Worker Isolation**: Each isolated seat gets a directory under `.herdr-swarm/worktrees/<agent>` on branch `swarm/<slug>/<agent>`. `<agent>` is the namespaced name the launcher passes to `worktree_provision` (`SEAT_NAME_<key>`: the seat's configured `name`, then `-<slug>`). For `[seats.arch_1]` with `name = "arch-1"` and slug `kultivait`, that is `.herdr-swarm/worktrees/arch-1-kultivait` on `swarm/kultivait/arch-1-kultivait`. The seat key (`arch_1`, `pm`) is not the directory or the branch.
 3. **Common Object Store**: All worktrees share the primary `.git/` object database. No full clones or duplicate histories are created.
 
 ---
 
 ## 3. Worktree Provisioning and Seating Protocol
 
-Worktrees are managed by `lib/worktree.sh` `worktree_provision SEAT SLUG [BASE_REF] [TARGET_DIR]` during seating. It creates `.herdr-swarm/worktrees/<seat>` on `swarm/<slug>/<seat>`, locks it (`git worktree lock --reason "seated: <seat>"`), and prints the path and the branch. An existing branch that still has commits not on the base is refused unless `WORKTREE_ADOPT_BRANCHES=1`. Provision does not symlink `node_modules`, set `VIRTUAL_ENV`, or copy compiler caches.
+Worktrees are managed by `lib/worktree.sh` `worktree_provision SEAT SLUG [BASE_REF] [TARGET_DIR]` during seating. The launcher passes the namespaced agent name as SEAT. The function creates `.herdr-swarm/worktrees/<seat>` on `swarm/<slug>/<seat>`, locks it (`git worktree lock --reason "seated: <seat>"`), and prints the path and the branch. An existing branch that still has commits not on the base is refused unless `WORKTREE_ADOPT_BRANCHES=1`. Provision does not symlink `node_modules`, set `VIRTUAL_ENV`, or copy compiler caches.
 
 ---
 
@@ -108,8 +108,8 @@ To preserve idempotent lifecycle management, `.herdr-swarm/seats.json` (introduc
       "name": "arch-1-kultivait",
       "kind": "opencode",
       "pane": "wM:p2",
-      "worktree_dir": "/path/to/target-repo/.herdr-swarm/worktrees/arch_1",
-      "branch": "swarm/kultivait/arch_1",
+      "worktree_dir": "/path/to/target-repo/.herdr-swarm/worktrees/arch-1-kultivait",
+      "branch": "swarm/kultivait/arch-1-kultivait",
       "isolated": true,
       "agentless": false
     }

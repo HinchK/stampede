@@ -94,9 +94,9 @@ explicit workspace-prefixed IDs (`wM:p5`); `pane split --current` resolves to th
 in the wrong workspace — never use it in scripts.
 
 **Two kinds of seat.** Seats without `worktree = true` run in the target repo root on its base branch. In this repo's `swarm.config.toml` the enabled ones are `looper`, `pm`, `gh`, `docs`, and `reviewer`; the telemetry stream pane runs there too. A new `stampede setup` sets `worktree = true` on every role except `looper`.
-Isolated seats (`worktree = true` in TOML — in this repo `arch_1`, `arch_2`, `helper`, and disabled `pi`) get `.herdr-swarm/worktrees/<seat>` on
-`swarm/<slug>/<seat>`, sharing the one object store. More concurrent workers means another `[seats.arch_N]` table, not
-new shell. Agent names are global across Herdr workspaces, so every seat is namespaced `<seat>-<slug>` via `slugify()`
+Isolated seats (`worktree = true` in TOML — in this repo `arch_1`, `arch_2`, `helper`, and disabled `pi`) get `.herdr-swarm/worktrees/<name>-<slug>` on
+`swarm/<slug>/<name>-<slug>`, sharing the one object store. `<name>` is the seat table's `name` (`arch-1` for `[seats.arch_1]` in this file). More concurrent workers means another `[seats.arch_N]` table, not
+new shell. Agent names are global across Herdr workspaces, so every seat is namespaced `<name>-<slug>` via `slugify()`
 in `lib/common.sh` (`^[a-z][a-z0-9_-]*$`).
 
 **Seat ledger.** `<target>/.herdr-swarm/seats.json` records each seat's pane, `worktree_dir`, `branch` and `isolated`
