@@ -163,7 +163,7 @@ From `/tmp/demo` (the arbiter uses `$PWD`):
 ```bash
 "$HOME/stampede/lib/arbiter.sh" init-ref          # once; drain refuses if the ref is missing
 TEST_CMD="make test" "$HOME/stampede/lib/arbiter.sh" drain   # re-tests only when TEST_CMD is runnable
-"$HOME/stampede/lib/arbiter.sh" promote --confirm # fast-forwards main — refuses unless --confirm, PROMOTE_CONFIRM=1, or a grant
+"$HOME/stampede/lib/arbiter.sh" promote --confirm # fast-forwards the checked-out base branch — refuses unless --confirm, PROMOTE_CONFIRM=1, or a grant
 ```
 
 `drain` never resolves conflicts (they bounce back to the worker) and
@@ -171,7 +171,8 @@ never writes your base branch. A standalone drain re-runs the suite only
 when `TEST_CMD` is runnable (set, and not `none` or `true`); otherwise the
 integration ref advances with no gate.
 `promote` is yours: it refuses unless `--confirm`, `PROMOTE_CONFIRM=1`, or a
-session grant is present. It does not prompt. The human is the only hand on `main`.
+session grant is present. It does not prompt. The human is the only hand on
+the base branch (the root checkout's current branch, unless `BASE_BRANCH` is set).
 
 ## 9. Cross-provider review (optional lane)
 
@@ -288,7 +289,7 @@ Under the hood, `stampede headless` executes an automated pipeline per ticket:
 | Flag / Option | Default | Description |
 |---|---|---|
 | `[dir]` | `$PWD` | Target repository path |
-| `--max-tickets N` | `5` | Stop after draining $N$ tickets, even if more remain in the queue |
+| `--max-tickets N` | `5` | Stop after $N$ dispatched tickets, even if more remain in the queue |
 | `--timeout M` | `1800` (30 min) | Whole-batch wall-clock timeout in seconds (exit `3` only when every dispatched ticket is already green) |
 
 Environment variable overrides (`emit_env_wins`) take precedence over `swarm.config.toml`:
@@ -327,7 +328,7 @@ Before running headless batch mode against a target repository, ensure three ope
    }
    ```
 2. **Sandbox External Directory Permissions**:
-   Because workers run inside isolated worktrees (`.herdr-swarm/worktrees/<seat>`), but read ticket briefs and write channels in the root repository (`maps/tickets/`), sandbox permissions must allow external directory access:
+   Because workers run inside the batch worktree from step 2 (`.herdr-swarm/worktrees/<seat-key>`), but read ticket briefs and write channels in the root repository (`maps/tickets/`), sandbox permissions must allow external directory access:
    ```json
    {
      "permission": {

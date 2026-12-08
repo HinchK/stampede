@@ -256,7 +256,7 @@ Pin the model in the target repo so workers never depend on `~/.config/opencode/
 { "model": "zai-coding-plan/<a-model-that-exists>" }
 ```
 
-**Sandbox permissions.** The worker's cwd is the isolated worktree (`.herdr-swarm/worktrees/<seat>`),
+**Sandbox permissions.** The worker's cwd is the isolated worktree (`.herdr-swarm/worktrees/<seat-key>`, the roster key passed to `worktree_provision` — `arch_1` when that seat is in the roster),
 but its brief lives in the root checkout (`maps/tickets/…`) — an *external directory* to OpenCode, which
 auto-rejects in run mode:
 
@@ -293,9 +293,10 @@ tree drift (`gate_tree_matches`), so un-ignored state files would invalidate eve
 A ticket that fails to conclude is dead-lettered with a reason that names the actual failure mode, and
 every reason carries an explicit pointer to the worker log where the root cause is recorded:
 
-- `worker exited rc=<status> without a verdict — worker log: <repo>/.herdr-swarm/logs/<seat>.log`
+- `worker exited rc=<status> without a verdict — worker log: <repo>/.herdr-swarm/logs/headless-<name>-<slug>.log`
   — the vendor CLI's real exit status (provider errors, invalid config, sandbox rejections all take
-  this shape; the error text is in the log).
+  this shape; the error text is in the log). The file name is `headless-` plus the roster seat
+  name: the seat's configured `name`, then the project slug.
 - `worker dead (no exit marker) without a verdict — …` — the worker was killed (e.g. wall clock)
   without reporting an exit.
 - `critique turn ended without a concluding re-verdict (last: RED|invalidated|stale) — …`
