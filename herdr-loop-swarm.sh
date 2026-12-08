@@ -206,7 +206,7 @@ printf '\n%s%s  ⚡ Herdr Loop Swarm — Autonomous Multi-Agent Orchestrator%s\n
 printf '%s  AGY (Gemini) · Claude Code · OpenCode (GLM-5.3) · Kultivait Local Proxy%s\n\n' "$DIM" "$RESET"
 
 # ──────────────────────────────────────────────────────────────────────────
-# Preflight: 9-point dependency & daemon verification (lib/preflight.sh)
+# Preflight: dependency and daemon verification (lib/preflight.sh)
 # ──────────────────────────────────────────────────────────────────────────
 
 # Runs before ANY workspace creation, pane split, or profile prompt. Silent on

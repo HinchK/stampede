@@ -298,7 +298,7 @@ if [[ "${BASH_SOURCE[0]:-}" == "${0}" ]]; then
       quota_wait_banner "$1" "$2" "${3:-30000}"
       ;;
     *)
-      printf 'Usage: %s gate <kind> <seat>\n' "$0" >&2
+      printf 'Usage: %s gate <kind> <seat> [target_dir] | wait <seat> <pane> [timeout_ms]\n' "$0" >&2
       exit 2 ;;
   esac
 fi

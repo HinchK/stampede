@@ -328,7 +328,7 @@ if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
       config_plan_markdown "${2:-preview}" "${3:-$DEFAULT_CONFIG}"
       ;;
     *)
-      echo "Usage: $0 [get <path>|seats|dump|--dump-env [slug]|plan [slug]] [config.toml]"
+      echo "Usage: $0 [get <path>|seats|dump|--dump-env [slug]|plan|--plan [slug]|markdown [slug]] [config.toml]"
       exit 1
       ;;
   esac

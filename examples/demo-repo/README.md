@@ -97,8 +97,9 @@ TEST_CMD="make test" "$STAMPEDE"/lib/arbiter.sh drain
 "$STAMPEDE"/lib/arbiter.sh promote --confirm
 ```
 
-`promote --confirm` fast-forwards `main`. Without `--confirm` it refuses,
-because only a human moves `main`. Ever.
+`promote --confirm` fast-forwards `main`. It refuses unless `--confirm`,
+`PROMOTE_CONFIRM=1`, or a session grant is present. It does not prompt.
+Only a human moves `main`.
 
 ## 6. Tear down
 

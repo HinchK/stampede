@@ -85,7 +85,7 @@ with or without `--pr`, or the time-boxed grant that `lib/cli/stampede-autopilot
 | `mirror.sh` | core | `stampede mirror` policy: read herdr, plan, build in Herdr.app, verify |
 | `mirror_plan.py` | exec | the layout-mirror planner: a herdr tab's splits become a replay plan |
 | `partition.sh` | core | owns: parsing, overlap checks, leases, drift |
-| `preflight.sh` | core | 9-point dependency verification before launch, then startup hygiene |
+| `preflight.sh` | core | dependency verification before launch, then startup hygiene |
 | `profile.sh` | core | target-repo detection, fail-closed profile cache |
 | `providers.sh` | core | provider kinds → binaries, chains, launches |
 | `pyenv.sh` | core | resolve a tomllib-capable python3 |
@@ -122,7 +122,7 @@ Touch it when integration ordering, the queue's JSONL records, or the promote ga
   - `arbiter_enqueue` — append a `(ticket, seat, sha)` queued record; refuses a sha another ticket holds (ARB-DUP-1).
   - `arbiter_enqueue_and_drain` — enqueue then drain in one call.
   - `arbiter_queued_count` — number of queued records.
-  - `arbiter_drain` — gate each queued tip, fast-forward the integration ref, record outcomes; keeps going past conflicts (#172).
+  - `arbiter_drain` — when `TEST_CMD` is runnable, gate each queued tip, then fast-forward the integration ref and record outcomes; with `TEST_CMD` unset, `none`, or `true`, advance the ref with no suite. Keeps going past conflicts (#172).
   - `arbiter_pr_body` — render the PR body file from queue history.
   - `arbiter_grant_session` / `arbiter_revoke_session` — time-boxed promote grant and its revocation.
   - `arbiter_promote` — push integration to base (human gate; `--pr` opens a PR).
@@ -131,8 +131,8 @@ Touch it when integration ordering, the queue's JSONL records, or the promote ga
 ### `lib/worktree.sh`
 
 Lifecycle manager for git worktrees: isolated seat provisioning on `swarm/<slug>/<seat>`,
-lock tracking, and prune that checkpoints tracked edits and salvages untracked files before
-removal. Touch it when seat isolation or teardown safety changes.
+lock tracking, and prune that runs `worktree_salvage` (`git add -A` of the complete final
+state) before removal. Touch it when seat isolation or teardown safety changes.
 
 - **Consumers:** `herdr-loop-swarm.sh`, `lib/headless.sh`, `lib/lifecycle.sh` (teardown),
   `lib/cli/stampede-headless.sh`, `scripts/worktree-sweep.sh` (the startup sweep's salvage).
@@ -384,7 +384,7 @@ interpreter floors change.
 
 ### `lib/preflight.sh`
 
-The 9-point dependency matrix run before launch: herdr daemon, jq, git, python3 with
+The dependency matrix run before launch: herdr daemon, jq, git, python3 with
 tomllib, timeout(1), gh auth, provider runtimes (advisory), and whether the directory is a
 git work tree (advisory). It also holds startup hygiene (HYG-1), the clearances
 the launcher applies once those checks pass. Touch it when dependencies, remedies, or what a
@@ -582,8 +582,8 @@ anything). Touch it when quota semantics change.
 
 - **Consumers:** `loop-bot-herd.sh`, `lib/standby.sh`, `lib/cli/stampede-quota.sh`.
   Tests: `test_quota.sh`, `test_standby.sh`.
-- **Contract:** sourced; directly executable — `lib/quota.sh agy <seat> | gate <kind>
-  <seat> | wait <target-dir>`. Two underscore helpers.
+- **Contract:** sourced; directly executable — `lib/quota.sh gate <kind> <seat>
+  [target_dir] | wait <seat> <pane> [timeout_ms]`. Two underscore helpers.
 - **Public functions:**
   - `quota_probe_kind` — probe one seat's kind (`ok:<n>s`, `unknown`, errors).
   - `quota_probe_openrouter` — credits probe through the optional proxy credentials.

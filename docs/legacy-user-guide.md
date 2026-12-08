@@ -160,14 +160,14 @@ From `/tmp/demo` (the arbiter uses `$PWD`):
 ```bash
 "$HOME/stampede/lib/arbiter.sh" init-ref          # once; drain refuses if the ref is missing
 TEST_CMD="make test" "$HOME/stampede/lib/arbiter.sh" drain   # re-tests only when TEST_CMD is set
-"$HOME/stampede/lib/arbiter.sh" promote --confirm # fast-forwards main — refuses without --confirm
+"$HOME/stampede/lib/arbiter.sh" promote --confirm # fast-forwards main — refuses unless --confirm, PROMOTE_CONFIRM=1, or a grant
 ```
 
 `drain` never resolves conflicts (they bounce back to the worker) and
 never writes your base branch. A standalone drain re-runs the suite only
 when `TEST_CMD` is set; unset, the integration ref advances with no gate.
-`promote` is yours: it refuses to run without `--confirm`, because the
-human is the only hand on `main`.
+`promote` is yours: it refuses unless `--confirm`, `PROMOTE_CONFIRM=1`, or a
+session grant is present. It does not prompt. The human is the only hand on `main`.
 
 ## 9. Cross-provider review (optional lane)
 

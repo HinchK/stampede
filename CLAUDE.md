@@ -20,7 +20,7 @@ make check                              # lint + every suite, failure-propagatin
 make test                              # all suites under /bin/bash (bash 3.2 is the platform floor)
 make lint                              # production shell: 0 findings; tests: 0 warnings; bash -n + py_compile
 # CI parity (DOG-18): `make check` IS the gate — reach for it first; ci-local only adds the pin-parity signal
-scripts/ci-local.sh [--strict]          # runs make check (rc authoritative) + warns when local shellcheck != CI's pinned SC_VERSION (--strict: exit 1 on unproven parity)
+scripts/ci-local.sh [--strict] [--gnu-sim] # runs make check (rc authoritative) + warns when local shellcheck != CI's pinned SC_VERSION (--strict: exit 1 on unproven parity)
 # Suites — `ls tests/*.sh`. Run one with `/bin/bash tests/test_<name>.sh`.
 
 # Lint gate — `make lint` above. Production shell is 0 findings at any severity;
@@ -54,13 +54,13 @@ bin/stampede headless [dir] [--max-tickets N] [--timeout M]   # dispatch→gate�
 ./loop-bot-herd.sh gate-on|gate-off|pause|resume|drain-on|drain-off
 
 # Individual library entry points (each is also a CLI)
-bash lib/preflight.sh              # 9-point dependency matrix
+bash lib/preflight.sh              # dependency matrix before launch
 bash lib/config.sh dump <slug>     # TOML → shell exports
 bash lib/profile.sh ensure <dir> 0          # fail-closed profile resolution (exits 1 when unresolvable)
 bash lib/profile.sh is-runnable "<test cmd>" # rejects "", none, true
 bash lib/worktree.sh provision <seat> <slug> [base] [dir]   # WORKTREE_ADOPT_BRANCHES=1 to adopt a stale branch
 bash lib/arbiter.sh enqueue <ticket> <seat> <sha> | enqueue-and-drain <ticket> <seat> <sha> | drain | promote [--pr] [--confirm] | grant-session [--ttl s] | revoke-session | init-ref [base] | pr-body <file>
-bash lib/partition.sh check <ticket.md> [repo] | lease acquire|release|list|reconcile | suggest <base> <branch> [repo]
+bash lib/partition.sh check <ticket.md> [repo] | lease acquire|release|list|reconcile | suggest <base> <branch> [repo] | drift-check <ticket> <owns> <base> <head> [repo]
 bash lib/gh_sync.sh --dry-run            # ticket ↔ GitHub issue reconciliation (--apply to write)
 python3 lib/telemetry.py log <session> <event> <agent> <ticket> '<json>' --trace-dir <dir>
 python3 lib/telemetry.py stream <session> <trace-dir>
@@ -90,8 +90,8 @@ and a pane's cwd is fixed at `herdr pane split --cwd`. So for an isolated seat t
 explicit workspace-prefixed IDs (`wM:p5`); `pane split --current` resolves to the human's foreground pane and can land
 in the wrong workspace — never use it in scripts.
 
-**Two kinds of seat.** Root anchors (`looper`, `pm`, telemetry) live in the target repo root on its base branch.
-Isolated seats (`worktree = true` in TOML — today `arch_1` and `arch_2`) get `.herdr-swarm/worktrees/<seat>` on
+**Two kinds of seat.** Seats without `worktree = true` run in the target repo root on its base branch. In this repo's `swarm.config.toml` the enabled ones are `looper`, `pm`, `gh`, `docs`, and `reviewer`; the telemetry stream pane runs there too. A new `stampede setup` sets `worktree = true` on every role except `looper`.
+Isolated seats (`worktree = true` in TOML — in this repo `arch_1`, `arch_2`, `helper`, and disabled `pi`) get `.herdr-swarm/worktrees/<seat>` on
 `swarm/<slug>/<seat>`, sharing the one object store. More concurrent workers means another `[seats.arch_N]` table, not
 new shell. Agent names are global across Herdr workspaces, so every seat is namespaced `<seat>-<slug>` via `slugify()`
 in `lib/common.sh` (`^[a-z][a-z0-9_-]*$`).

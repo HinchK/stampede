@@ -3,7 +3,7 @@
 #
 # Provider-aware health check: one table row per configured seat —
 # seat → kind → resolved binary → version → OK/MISSING/SKIP with an
-# actionable remediation — followed by the existing 9-point preflight.
+# actionable remediation — followed by the preflight matrix.
 #
 # Exit: 0 when every ENABLED seat's provider probes OK and preflight has no
 # errors; 1 otherwise. Disabled seats (enabled = false) report SKIP and
@@ -157,7 +157,7 @@ stampede_cmd_doctor() {
     printf 'explain unavailable (herdr agent explain unsupported or herdr not answering) — lifecycle diagnostics skipped\n'
   fi
 
-  # The standing 9-point matrix: daemon, jq, git, python+tomllib, timeout,
+  # The preflight matrix: daemon, jq, git, python+tomllib, timeout,
   # gh auth, agent CLIs (advisory), git work tree (advisory).
   printf '\n'
   # shellcheck disable=SC1091
