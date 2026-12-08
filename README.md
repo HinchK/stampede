@@ -8,8 +8,9 @@ queue that only a human advances.
 ## First run
 
 The target must be a Git repository with an initial commit. Install Herdr,
-Git, GitHub CLI, `jq`, Python with `tomllib`, and the harnesses you want to
-use. AGY is required for the looper in this release.
+Git, an authenticated GitHub CLI, `jq`, Python with `tomllib`, `timeout(1)`,
+and the harnesses you want to use. AGY is required for the looper in this
+release.
 
 ```bash
 /path/to/stampede/bin/stampede setup /path/to/repo

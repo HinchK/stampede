@@ -369,8 +369,9 @@ onboarding flow or config authoring changes.
 
 ### `lib/roles.py`
 
-Canonical seat-role vocabulary (`pm`, `architect`, `looper`, `docs`, `gh`, `reviewer`,
-`helper`), normalizing legacy names. Touch it only when roles are added or renamed.
+Canonical seat-role vocabulary (`pm`, `architect`, `looper`, `docs`, `gh`,
+`helper`), normalizing legacy names. A reviewer whose role equals its key stays
+custom. Touch it only when roles are added or renamed.
 
 - **Consumers:** `lib/setup.py` (`from roles import seat_role, seat_roles`); compiled by
   `make lint`. Tests: `test_attention.py` (role normalization cases).

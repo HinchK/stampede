@@ -18,13 +18,13 @@ choose. Workers claim tickets, implement in isolated git worktrees, and
 emit a one-line completion verdict. An independent supervisor re-runs
 **your real test suite** on the exact commit before believing them, and
 an arbiter re-tests the combination when that test command is runnable.
-Only you move `main`.
+Only you move the base branch.
 
 ```
 you ──► seats workers ──► workers claim tickets in worktrees
         supervisor re-runs your suite on the exact commit (Suite Gate)
         arbiter merges green shas; re-tests when the test command is runnable
-you ◄── promote (the only hand on main)
+you ◄── promote (the only hand on the base branch)
 ```
 
 Time budget: about 15 minutes from clone to first verdict.
