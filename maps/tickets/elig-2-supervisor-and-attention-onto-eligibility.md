@@ -4,14 +4,14 @@ title: "Supervisor dispatch guard and attention ask the ticket eligibility modul
 type: wayfinder:task
 status: backlog
 assignee: arch
-blocked_by: ELIG-1
+blocked_by: ELIG-1, VERDICT-2, VERDICT-4, VERDICT-8
 owns: loop-bot-herd.sh, lib/attention.py, tests/test_attention.py, tests/test_attention.sh, tests/test_manual_arbiter.sh
-parent: maps/ticket-eligibility.md
+parent: maps/verdict-trust.md
 ---
 
 # ELIG-2: supervisor guard + attention onto Ticket Eligibility (slice 2 of 3)
 
-> **Staged.** Release with a `mv` into `maps/tickets/` only after ELIG-1 is on `main`. Re-pin `assignee:` to the idle-longest arch seat at release.
+> **Re-parented 2026-12-08** from [maps/ticket-eligibility.md](../ticket-eligibility.md) to [maps/verdict-trust.md](../verdict-trust.md), id stable, and released from `tickets-staged/` by that map. It is held until VERDICT-2, VERDICT-4 and VERDICT-8 integrate: they hold `loop-bot-herd.sh` and `tests/`. Re-pin `assignee:` to the idle-longest arch seat at dispatch.
 
 ## Intended Outcome
 
@@ -26,7 +26,7 @@ The interactive and bounded-looper dispatch paths stop applying their own eligib
 
 ## Done-Criteria
 
-1. **Supervisor guard.** The dispatch guard and ticket resolution in `loop-bot-herd.sh` call the module's **eligible** (mode `interactive`, or `bounded-looper` when `CONFIG_BOUNDED_LOOPER`) and **record**. No `sed` status/id/blocked_by reads remain in `loop-bot-herd.sh`. The `ticket_blockers_open` shim from ELIG-1 is removed if this was its last caller.
+1. **Supervisor guard.** The dispatch guard and ticket resolution in `loop-bot-herd.sh` call the module's **eligible** (mode `interactive`, or `bounded-looper` when `CONFIG_BOUNDED_LOOPER`) and **record**. No `sed` status/id/blocked_by reads remain in `loop-bot-herd.sh`. The `ticket_blockers_open` shim from ELIG-1 loses its last caller here. `lib/partition.sh` is not in this ticket's `owns:`; [VERDICT-6](verdict-6-eligibility-cycles-and-whole-repo-rule.md) deletes the shim. Do not edit that file in this ticket.
 2. **Attention.** `attention.py` imports the module directly. `local_ticket_path`/`local_ticket_status` are deleted, and local terminal-status handling uses the module's categories (`attention.py:41` goes away).
 3. **GitHub-issue tickets.** The synthesized tickets carry full frontmatter:
    - `id`

@@ -4,14 +4,14 @@ title: "gh_sync reads tickets through the shared ticket parser"
 type: wayfinder:task
 status: backlog
 assignee: arch
-blocked_by: ELIG-1
+blocked_by: ELIG-1, VERDICT-4
 owns: lib/gh_sync.sh, tests/test_gh_sync.sh
-parent: maps/ticket-eligibility.md
+parent: maps/verdict-trust.md
 ---
 
 # ELIG-3: gh_sync onto the shared ticket parser (slice 3 of 3)
 
-> **Staged.** Release with a `mv` into `maps/tickets/` only after ELIG-1 is on `main`. It can run in parallel with ELIG-2 because their `owns:` are disjoint. Re-pin `assignee:` at release.
+> **Re-parented 2026-12-08** from [maps/ticket-eligibility.md](../ticket-eligibility.md) to [maps/verdict-trust.md](../verdict-trust.md), id stable, and released from `tickets-staged/` by that map. It is held until VERDICT-4 integrates, because it edits a suite. Its `owns:` stay disjoint from ELIG-2's, so the two can run in parallel. Re-pin `assignee:` at dispatch.
 
 ## Intended Outcome
 
