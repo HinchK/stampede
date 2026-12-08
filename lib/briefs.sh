@@ -140,7 +140,7 @@ print(json.dumps(vars_map))
 _BRIEFS_PROMPT_WAIT_CACHE=""
 _briefs_prompt_has_wait() {
   if [[ -z "$_BRIEFS_PROMPT_WAIT_CACHE" ]]; then
-    if herdr agent prompt --help 2>&1 | grep -q -- '--wait'; then
+    if grep -q -- '--wait' < <(herdr agent prompt --help 2>&1); then
       _BRIEFS_PROMPT_WAIT_CACHE=yes
     else
       _BRIEFS_PROMPT_WAIT_CACHE=no
@@ -196,8 +196,8 @@ deliver_brief_nonce() {
     agent_prompt_stalled|timeout)
       local _
       for _ in 1 2 3; do
-        if herdr agent read "$seat_name" --source recent-unwrapped --lines 200 2>/dev/null \
-           | grep -q "$BRIEF_ACK_REGEX"; then
+        if grep -q "$BRIEF_ACK_REGEX" \
+             < <(herdr agent read "$seat_name" --source recent-unwrapped --lines 200 2>/dev/null); then
           printf '  \033[32m✓\033[0m Brief delivered to %s (%s, verified by pane read after %s)\n' \
             "$seat_name" "$(basename "$brief_path")" "${code:-timeout}"
           return 0

@@ -62,7 +62,7 @@ if owns_parse_line "lib/ok.sh,../outside" >/dev/null 2>&1; then
   bad 8 "../outside rejected at parse"
 else
   err=$(owns_parse_line "lib/ok.sh,../outside" 2>&1 >/dev/null || true)
-  if printf '%s' "$err" | grep -q 'outside'; then
+  if grep -q 'outside' <<<"$err"; then
     ok 8a "../outside rejected, entry named"
   else
     bad 8a "../outside rejected, entry named"
@@ -88,7 +88,7 @@ EOF
 # ELIG-1: frontmatter parsing lives in lib/tickets.py; partition keeps the
 # candidate contract — malformed owns never dispatches, with the hint named.
 rc=0; BL9=$(partition_check "$TF" "$REPO" 2>&1 >/dev/null) || rc=$?
-if [[ "$rc" == 1 ]] && printf '%s' "$BL9" | grep -q "comma-separated"; then
+if [[ "$rc" == 1 ]] && grep -q "comma-separated" <<<"$BL9"; then
   ok 9 "YAML block list rejected with comma-separated hint"
 else
   bad 9 "block-list candidate (rc=$rc, out: $BL9)"
@@ -110,7 +110,7 @@ printf -- '---\nid: T-B\nstatus: ready\nowns: lib/partition.sh\n---\n' > "$CAND"
 if PART_OUT=$(partition_check "$CAND" "$REPO" 2>&1); then
   bad 10 "overlapping candidate BLOCKED by lease"
 else
-  printf '%s' "$PART_OUT" | grep -q "T-A" && printf '%s' "$PART_OUT" | grep -q "lib/partition.sh" \
+  grep -q "T-A" <<<"$PART_OUT" && grep -q "lib/partition.sh" <<<"$PART_OUT" \
     && ok 10 "overlapping candidate BLOCKED (lease + intersection reported)" \
     || bad 10 "blocked report missing details"
 fi
@@ -204,7 +204,7 @@ jq -cn '{version:2,workspace_id:"wT",seats:[{name:"arch-1-x",kind:"opencode",pan
 jq -cn '{version:1,leases:[{ticket:"T-STALE",seat:"ghost-seat",branch:"",owns:["lib/old.c"],exclusive:false,acquired_at:"now"}]}' > "$STATE/leases.json"
 REC_OUT=$(lease_reconcile 2>&1 || true)
 if jq -e '.leases | length == 0' "$STATE/leases.json" >/dev/null 2>&1; then
-  printf '%s' "$REC_OUT" | grep -q "T-STALE" && ok 14 "stale lease released with named warning" || bad 14 "released silently (warning missing)"
+  grep -q "T-STALE" <<<"$REC_OUT" && ok 14 "stale lease released with named warning" || bad 14 "released silently (warning missing)"
 else
   bad 14 "stale lease released"
 fi
@@ -218,7 +218,7 @@ HEAD2=$(git -C "$REPO" rev-parse HEAD)
 DRIFT_OUT=$(partition_drift_check T-15 "lib/declared.c" "$BASE" "$HEAD2" "$REPO" 2>&1 || true)
 if jq -e 'select(.ticket == "T-15" and .violation == "owns_violation" and (.files | index("lib/undeclared.c"))) ' \
      "$STATE/owns-violations.jsonl" >/dev/null 2>&1; then
-  printf '%s' "$DRIFT_OUT" | grep -q "undeclared" && ok 15 "owns_violation recorded with file list, non-blocking" || bad 15 "recorded but unreported"
+  grep -q "undeclared" <<<"$DRIFT_OUT" && ok 15 "owns_violation recorded with file list, non-blocking" || bad 15 "recorded but unreported"
 else
   bad 15 "owns_violation recorded"
 fi
@@ -240,7 +240,7 @@ rm -f "$REPO"/maps/tickets/dep-*.md "$REPO"/maps/tickets/D[1-4].md
 
 # ── suggest ────────────────────────────────────────────────────────────────
 SUG=$(partition_suggest main drift-br "$REPO")
-if printf '%s' "$SUG" | grep -q 'lib/declared.c' && printf '%s' "$SUG" | grep -q 'lib/undeclared.c'; then
+if grep -q 'lib/declared.c' <<<"$SUG" && grep -q 'lib/undeclared.c' <<<"$SUG"; then
   ok S "suggest proposes owns from branch diff (collapsed: $SUG)"
 else
   bad S "suggest (got: $SUG)"
@@ -318,8 +318,8 @@ fi
 grc=0; BLK=$(dispatch_partition_guard arch-2-x "$D16_B" 2>&1) || grc=$?
 n0=$(prompts_n)
 b_lease=$(jq -r '[.leases[] | select(.ticket == "DOG16-B")] | length' "$STATE/leases.json")
-if [[ "$grc" == 1 ]] && printf '%s' "$BLK" | grep -q 'BLOCKED' \
-   && printf '%s' "$BLK" | grep -q 'DOG16-A' && [[ "$n0" == 1 && "$b_lease" == 0 ]]; then
+if [[ "$grc" == 1 ]] && grep -q 'BLOCKED' <<<"$BLK" \
+   && grep -q 'DOG16-A' <<<"$BLK" && [[ "$n0" == 1 && "$b_lease" == 0 ]]; then
   sup_ok 17b "overlap blocked with holder named, no prompt, no lease"
 else
   sup_bad 17b "overlap guard (rc=$grc, prompts=$n0, lease=$b_lease)"
@@ -362,7 +362,7 @@ printf '{"ts":2,"ticket":"DOG16-C","seat":"arch-3-x","sha":"def","status":"queue
 RL_OUT=$(lease_release_integrated 2>&1 || true)
 a_gone=$(jq -r '[.leases[] | select(.ticket == "DOG16-A")] | length' "$STATE/leases.json")
 c_held=$(jq -r '[.leases[] | select(.ticket == "DOG16-C")] | length' "$STATE/leases.json")
-if [[ "$a_gone" == 0 && "$c_held" == 1 ]] && printf '%s' "$RL_OUT" | grep -q 'DOG16-A'; then
+if [[ "$a_gone" == 0 && "$c_held" == 1 ]] && grep -q 'DOG16-A' <<<"$RL_OUT"; then
   sup_ok 17e "integrated lease released by name; queued (green, unmerged) lease held"
 else
   sup_bad 17e "release pass (A=$a_gone, C=$c_held)"

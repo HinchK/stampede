@@ -278,7 +278,7 @@ REC_OUT=$(gate_recover 2>&1 || true)
 if [[ -e "$STATE/gates/seat-b-${SHA_K:0:7}.job" ]]; then
   assert_bad 4a "dead-pid job discarded"
 else
-  printf '%s' "$REC_OUT" | grep -q "never assumed green" && assert_ok 4a "dead-pid job discarded with fail-closed warning" || assert_bad 4a "warning text"
+  grep -q "never assumed green" <<<"$REC_OUT" && assert_ok 4a "dead-pid job discarded with fail-closed warning" || assert_bad 4a "warning text"
 fi
 n307=$(jq -r -s '[.[] | select(.ticket == 307)] | length' "$LOG")
 [[ "$n307" == 0 ]] && assert_ok 4b "no record invented for the killed job (no green)" || assert_bad 4b "phantom record ($n307)"

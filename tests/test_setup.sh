@@ -35,14 +35,14 @@ grep -q '\[seats.arch_2\]' "$REPO/swarm.config.toml" || fail 'second architect a
 grep -q 'briefs/arch-frontier.md' "$REPO/swarm.config.toml" || fail 'architect still uses persistent-looper brief'
 grep -q '\[seats.helper\]' "$REPO/swarm.config.toml" || fail 'helper absent'
 grep -q 'briefs/helper.md' "$REPO/swarm.config.toml" || fail 'helper not bounded to its own brief'
-grep -A9 '\[seats.pm\]' "$REPO/swarm.config.toml" | grep -q 'critical = true' \
+grep -q 'critical = true' < <(grep -A9 '\[seats.pm\]' "$REPO/swarm.config.toml") \
   || fail 'PM seat is not marked critical'
-grep -A9 '\[seats.arch_1\]' "$REPO/swarm.config.toml" | grep -q 'critical = true' \
+grep -q 'critical = true' < <(grep -A9 '\[seats.arch_1\]' "$REPO/swarm.config.toml") \
   || fail 'architect seat is not marked critical'
-grep -A9 '\[seats.docs\]' "$REPO/swarm.config.toml" | grep -q 'critical = true' \
+grep -q 'critical = true' < <(grep -A9 '\[seats.docs\]' "$REPO/swarm.config.toml") \
   && fail 'docs seat must not be critical'
 for seat in pm gh docs helper; do
-  grep -A9 "\[seats.$seat\]" "$REPO/swarm.config.toml" | grep -q 'worktree = true' \
+  grep -q 'worktree = true' < <(grep -A9 "\[seats.$seat\]" "$REPO/swarm.config.toml") \
     || fail "$seat can write the base checkout"
 done
 grep -q 'model = "gemini-3.8-flash-low"' "$REPO/swarm.config.toml" || fail 'current AGY recommendation absent'
@@ -234,20 +234,20 @@ PY
 "$ROOT/bin/stampede" setup "$REPO" --non-interactive --force --launcher "$TMP/yeehaw.sh" \
   --attention quiet >/dev/null || fail 'attention-only edit failed'
 grep -q 'mode = "quiet"' "$REPO/swarm.config.toml" || fail 'attention-only edit missed the mode'
-grep -A8 '\[seats.arch_1\]' "$REPO/swarm.config.toml" | grep -q 'name = "builder"' \
+grep -q 'name = "builder"' < <(grep -A8 '\[seats.arch_1\]' "$REPO/swarm.config.toml") \
   || fail 'attention-only edit reset a custom seat name'
-grep -A12 '\[seats.arch_1\]' "$REPO/swarm.config.toml" | grep -Fq 'kinds = ["opencode", "claude"]' \
+grep -Fq 'kinds = ["opencode", "claude"]' < <(grep -A12 '\[seats.arch_1\]' "$REPO/swarm.config.toml") \
   || fail 'attention-only edit dropped the fallback chain'
-grep -A12 '\[seats.arch_1\]' "$REPO/swarm.config.toml" | grep -q 'position = "top-right"' \
+grep -q 'position = "top-right"' < <(grep -A12 '\[seats.arch_1\]' "$REPO/swarm.config.toml") \
   || fail 'attention-only edit dropped the seat position'
-grep -A3 '\[seats.helper\]' "$REPO/swarm.config.toml" | grep -q 'enabled = false' \
+grep -q 'enabled = false' < <(grep -A3 '\[seats.helper\]' "$REPO/swarm.config.toml") \
   || fail 'attention-only edit cleared enabled = false'
 grep -q '\[seats.notes\]' "$REPO/swarm.config.toml" || fail 'attention-only edit dropped a custom seat'
 grep -q '\[seats.reviewer\]' "$REPO/swarm.config.toml" || fail 'attention-only edit dropped the reviewer'
 "$ROOT/bin/stampede" setup "$REPO" --non-interactive --force --launcher "$TMP/yeehaw.sh" \
   --attention quiet --provider architect=claude --model architect=opus \
   --architect-count 3 --pm-count 2 >/dev/null || fail 'replacement failed'
-grep -A8 '\[seats.arch_1\]' "$REPO/swarm.config.toml" | grep -q 'name = "builder"' \
+grep -q 'name = "builder"' < <(grep -A8 '\[seats.arch_1\]' "$REPO/swarm.config.toml") \
   || fail 'provider edit reset a custom seat name'
 grep -q '\[seats.notes\]' "$REPO/swarm.config.toml" || fail 'provider edit dropped a custom seat'
 [[ -f "$REPO/swarm.config.toml.bak" && -f "$TMP/yeehaw.sh.bak" ]] || fail 'backups absent'
@@ -255,9 +255,9 @@ grep -q 'mode = "quiet"' "$REPO/swarm.config.toml" || fail 'chosen attention abs
 grep -q '\[seats.arch_3\]' "$REPO/swarm.config.toml" || fail 'scaled architect absent'
 grep -q '\[seats.pm_2\]' "$REPO/swarm.config.toml" || fail 'scaled PM absent'
 grep -q '\[seats.pm\]' "$REPO/swarm.config.toml" || fail 'primary PM key lost'
-grep -A5 '\[seats.arch_3\]' "$REPO/swarm.config.toml" | grep -q 'default_kind = "claude"' || fail 'provider choice absent'
-grep -A6 '\[seats.arch_3\]' "$REPO/swarm.config.toml" | grep -q 'model = "opus"' || fail 'model choice absent'
-grep -A7 '\[seats.arch_3\]' "$REPO/swarm.config.toml" | grep -q 'cost_tier = "high"' || fail 'chosen Opus mispriced'
+grep -q 'default_kind = "claude"' < <(grep -A5 '\[seats.arch_3\]' "$REPO/swarm.config.toml") || fail 'provider choice absent'
+grep -q 'model = "opus"' < <(grep -A6 '\[seats.arch_3\]' "$REPO/swarm.config.toml") || fail 'model choice absent'
+grep -q 'cost_tier = "high"' < <(grep -A7 '\[seats.arch_3\]' "$REPO/swarm.config.toml") || fail 'chosen Opus mispriced'
 grep -q 'loop = true' "$REPO/swarm.config.toml" || fail 'edit disabled the reviewer loop'
 grep -q '\[seats.reviewer\]' "$REPO/swarm.config.toml" || fail 'edit removed the reviewer seat'
 grep -q 'max_rounds = 3' "$REPO/swarm.config.toml" || fail 'edit reset reviewer limit'
@@ -268,7 +268,7 @@ grep -q 'export CONFIG_REVIEW_LOOP=1' <<<"$review_bound" || fail 'reviewer loop 
 grep -q 'export SWARM_CONFIG_NAME=custom-integration' <<<"$review_bound" || fail 'integration ref name did not bind after edit'
 "$ROOT/bin/stampede" setup "$REPO" --non-interactive --force --launcher "$TMP/yeehaw.sh" \
   --attention medium >/dev/null || fail 'editing existing setup failed'
-grep -A6 '\[seats.arch_3\]' "$REPO/swarm.config.toml" | grep -q 'model = "opus"' \
+grep -q 'model = "opus"' < <(grep -A6 '\[seats.arch_3\]' "$REPO/swarm.config.toml") \
   || fail 'edit reset a prior architect model choice'
 grep -q '\[seats.pm_2\]' "$REPO/swarm.config.toml" || fail 'edit reset prior PM count'
 
@@ -312,18 +312,18 @@ fresh_repo "$EDIT_REPO"
   || fail 'edit fixture setup failed'
 "$ROOT/bin/stampede" setup "$EDIT_REPO" --non-interactive --force --launcher "$TMP/edit-yeehaw.sh" \
   --provider architect=claude >/dev/null || fail 'provider-only edit failed'
-seat_block "$EDIT_REPO/swarm.config.toml" arch_1 | grep -q 'default_kind = "claude"' \
+grep -q 'default_kind = "claude"' < <(seat_block "$EDIT_REPO/swarm.config.toml" arch_1) \
   || fail 'provider-only edit did not change the existing architect provider'
-seat_block "$EDIT_REPO/swarm.config.toml" arch_1 | grep -q 'model = "sonnet"' \
+grep -q 'model = "sonnet"' < <(seat_block "$EDIT_REPO/swarm.config.toml" arch_1) \
   || fail 'provider-only edit kept an incompatible OpenCode model on a Claude seat'
 
 # Interactive answers reach existing seats, not only fresh ones.
 printf '%s\n' edit '' '' '' '' '' '' '' '' '' '' opencode zai-coding-plan/glm-5.3-flash '' '' '' '' yes \
   | "$ROOT/bin/stampede" setup "$EDIT_REPO" --launcher "$TMP/edit-yeehaw.sh" >/dev/null 2>&1 \
   || fail 'interactive edit failed'
-seat_block "$EDIT_REPO/swarm.config.toml" arch_1 | grep -q 'default_kind = "opencode"' \
+grep -q 'default_kind = "opencode"' < <(seat_block "$EDIT_REPO/swarm.config.toml" arch_1) \
   || fail 'interactive provider answer was not saved to the existing architect'
-seat_block "$EDIT_REPO/swarm.config.toml" arch_1 | grep -q 'model = "zai-coding-plan/glm-5.3-flash"' \
+grep -q 'model = "zai-coding-plan/glm-5.3-flash"' < <(seat_block "$EDIT_REPO/swarm.config.toml" arch_1) \
   || fail 'interactive model answer was not saved to the existing architect'
 
 # The launcher path answered interactively can never replace the config.
@@ -363,7 +363,7 @@ EOF
   --attention quiet >/dev/null || fail 'custom-key attention edit failed'
 grep -q '\[seats.builder\]' "$ROLE_REPO/swarm.config.toml" || fail 'custom architect key was dropped'
 ! grep -q '\[seats.arch_' "$ROLE_REPO/swarm.config.toml" || fail 'attention-only edit added architects beside builder'
-grep -c '^\[seats.pm' "$ROLE_REPO/swarm.config.toml" | grep -qx 1 || fail 'descriptive PM role grew the PM roster'
+grep -qx 1 < <(grep -c '^\[seats.pm' "$ROLE_REPO/swarm.config.toml") || fail 'descriptive PM role grew the PM roster'
 DESC_REPO="$TMP/descriptive repo"
 fresh_repo "$DESC_REPO"
 sed -e 's/^\[seats.builder\]/[seats.arch_1]/' -e 's/^name = "builder"/name = "arch-1"/' \
@@ -372,7 +372,7 @@ sed -e 's/^\[seats.builder\]/[seats.arch_1]/' -e 's/^name = "builder"/name = "ar
 "$ROOT/bin/stampede" setup "$DESC_REPO" --non-interactive --force --launcher "$TMP/desc-yeehaw.sh" \
   --attention quiet >/dev/null || fail 'descriptive-role attention edit failed'
 ! grep -q '\[seats.arch_2\]' "$DESC_REPO/swarm.config.toml" || fail 'descriptive architect role grew the roster'
-seat_block "$DESC_REPO/swarm.config.toml" arch_1 | grep -q 'critical = true' \
+grep -q 'critical = true' < <(seat_block "$DESC_REPO/swarm.config.toml" arch_1) \
   || fail 'descriptive architect role lost its critical default'
 
 # A custom key and a descriptive role together are still the one architect.
@@ -401,7 +401,7 @@ EOF
   --attention quiet >/dev/null || fail 'renamed descriptive architect edit failed'
 grep -q '\[seats.builder\]' "$COMBO_REPO/swarm.config.toml" || fail 'renamed descriptive architect was dropped'
 ! grep -q '\[seats.arch_' "$COMBO_REPO/swarm.config.toml" || fail 'renamed descriptive architect grew the roster'
-seat_block "$COMBO_REPO/swarm.config.toml" builder | grep -q 'role = "Implementation Engine (GLM-5.3)"' \
+grep -q 'role = "Implementation Engine (GLM-5.3)"' < <(seat_block "$COMBO_REPO/swarm.config.toml" builder) \
   || fail 'renamed descriptive architect lost its role'
 
 # That one renamed architect must not absorb a neighboring custom seat.
@@ -438,18 +438,18 @@ EOF
   --attention quiet --architect-count 1 >/dev/null || fail 'renamed architect beside a reviewer failed'
 grep -q '\[seats.builder\]' "$ASIDE_REPO/swarm.config.toml" || fail 'count edit dropped the renamed architect'
 grep -q '\[seats.reviewer\]' "$ASIDE_REPO/swarm.config.toml" || fail 'count edit dropped the custom reviewer'
-seat_block "$ASIDE_REPO/swarm.config.toml" reviewer | grep -q 'default_kind = "agy"' \
+grep -q 'default_kind = "agy"' < <(seat_block "$ASIDE_REPO/swarm.config.toml" reviewer) \
   || fail 'count edit rewrote the reviewer provider'
-seat_block "$ASIDE_REPO/swarm.config.toml" reviewer | grep -q 'model = "gemini-3.8-flash-low"' \
+grep -q 'model = "gemini-3.8-flash-low"' < <(seat_block "$ASIDE_REPO/swarm.config.toml" reviewer) \
   || fail 'count edit rewrote the reviewer model'
 "$ROOT/bin/stampede" setup "$ASIDE_REPO" --non-interactive --force --launcher "$TMP/aside-yeehaw.sh" \
   --provider architect=claude --model architect=opus --architect-count 1 >/dev/null \
   || fail 'architect model edit beside a reviewer failed'
-seat_block "$ASIDE_REPO/swarm.config.toml" builder | grep -q 'model = "opus"' \
+grep -q 'model = "opus"' < <(seat_block "$ASIDE_REPO/swarm.config.toml" builder) \
   || fail 'architect model edit missed the renamed architect'
-seat_block "$ASIDE_REPO/swarm.config.toml" reviewer | grep -q 'default_kind = "agy"' \
+grep -q 'default_kind = "agy"' < <(seat_block "$ASIDE_REPO/swarm.config.toml" reviewer) \
   || fail 'architect model edit rewrote the reviewer provider'
-seat_block "$ASIDE_REPO/swarm.config.toml" reviewer | grep -q 'model = "gemini-3.8-flash-low"' \
+grep -q 'model = "gemini-3.8-flash-low"' < <(seat_block "$ASIDE_REPO/swarm.config.toml" reviewer) \
   || fail 'architect model edit rewrote the reviewer model'
 
 # A repurposed singleton key is not rendered twice: [seats.docs] serving as
@@ -460,7 +460,7 @@ sed -e 's/^\[seats.builder\]/[seats.docs]/' "$ROLE_REPO/swarm.config.toml.bak" >
 "$ROOT/bin/stampede" setup "$REUSE_REPO" --non-interactive --force --launcher "$TMP/reuse-yeehaw.sh" \
   --attention quiet >/dev/null 2>&1 || fail 'repurposed docs key broke an attention-only edit'
 [[ "$(grep -c '^\[seats.docs\]$' "$REUSE_REPO/swarm.config.toml")" == 1 ]] || fail 'seat key rendered twice'
-seat_block "$REUSE_REPO/swarm.config.toml" docs | grep -q 'role = "architect"' || fail 'repurposed seat lost its role'
+grep -q 'role = "architect"' < <(seat_block "$REUSE_REPO/swarm.config.toml" docs) || fail 'repurposed seat lost its role'
 
 # An automatic catalog substitute is not an edit: when a pinned model has
 # left the provider's listing, an attention-only edit keeps every seat's pin.
@@ -490,9 +490,9 @@ EOF
 chmod +x "$TMP/bin/opencode"
 pin_out=$("$ROOT/bin/stampede" setup "$PIN_REPO" --non-interactive --force --launcher "$TMP/pin-yeehaw.sh" \
   --attention quiet) || fail 'attention edit with a delisted pin failed'
-seat_block "$PIN_REPO/swarm.config.toml" arch_1 | grep -q 'model = "zai-coding-plan/glm-4.6"' \
+grep -q 'model = "zai-coding-plan/glm-4.6"' < <(seat_block "$PIN_REPO/swarm.config.toml" arch_1) \
   || fail 'attention-only edit replaced a delisted model pin'
-seat_block "$PIN_REPO/swarm.config.toml" arch_2 | grep -q 'model = "zai-coding-plan/glm-5.3"' \
+grep -q 'model = "zai-coding-plan/glm-5.3"' < <(seat_block "$PIN_REPO/swarm.config.toml" arch_2) \
   || fail 'attention-only edit changed a second seat pin'
 grep -q 'architect: opencode / zai-coding-plan/glm-4.6' <<<"$pin_out" \
   || fail 'summary replaced a kept pin with the catalog substitute'
@@ -505,7 +505,7 @@ pin_edit=$(printf '%s\n' edit '' '' '' '' '' '' '' '' '' '' '' '' '' '' '' '' ''
   || fail 'accepting the offered pin failed'
 grep -q 'architect: opencode / zai-coding-plan/glm-4.6' <<<"$pin_edit" \
   || fail 'interactive summary offered a substitute and dropped the pin'
-seat_block "$PIN_REPO/swarm.config.toml" arch_1 | grep -q 'model = "zai-coding-plan/glm-4.6"' \
+grep -q 'model = "zai-coding-plan/glm-4.6"' < <(seat_block "$PIN_REPO/swarm.config.toml" arch_1) \
   || fail 'pressing enter replaced a delisted model pin'
 
 printf 'test_setup: PASS\n'
