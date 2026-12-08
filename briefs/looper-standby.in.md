@@ -55,3 +55,15 @@ seat: you keep the herd moving; you do not judge, review, or integrate.
 
 Blocked review, RED verdicts, conflicts, ambiguous requirements: report to the
 driver verbatim and stop. You were cheap to seat; you are cheap to leave idle.
+
+---
+
+## Done-Criteria, Verification & Context-Budget Cap
+
+1. **3-Line Task Preamble**: Before starting any non-trivial task or issuing a handoff, state:
+   - **Intended Outcome**: What deliverable or state change is expected.
+   - **Explicit Done-Criteria**: Concrete, testable conditions that define completion.
+   - **Verification Step**: Exact command, test, or check to run before claiming done.
+2. **Seat Lifetime & Compaction Cap**:
+   - Do **not** run a single seat indefinitely across 30+ hours or repeated compactions.
+   - Once this session reaches **2 compactions** or **~300k context tokens**, write a `STATE.md` checkpoint (Decisions Made, Open Items, Next Immediate Action) and request seat rotation / a fresh session.
