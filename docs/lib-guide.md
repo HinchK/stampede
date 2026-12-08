@@ -345,7 +345,7 @@ Touch it when a provider CLI changes or a kind is added.
   - `providers_list_kinds` / `providers_kind_binary` / `providers_kind_remediation` — enumerate and explain kinds.
   - `providers_kind_probe` — is a kind installed and healthy.
   - `providers_resolve_chain` / `providers_healthy_chain` — ordered fallback chains.
-  - `providers_check_opencode_models` / `providers_opencode_model_matches` / `providers_opencode_tracked` / `providers_write_opencode_model` — opencode model listing and pinning.
+  - `providers_check_opencode_models` / `providers_opencode_model_matches` / `providers_opencode_tracked` / `providers_write_opencode_model` — opencode model listing and pinning. `providers_write_opencode_model_file` sets `model` in one config file. `providers_pin_untracked_model` writes that file and calls `providers_exclude_runtime`, which hides the path in `info/exclude`. A tracked `opencode.jsonc` whose model differs is left untouched and the pin is refused. A tracked `opencode.json` whose model differs is left untouched and the pin is written to an untracked `opencode.jsonc`.
   - `providers_start_agent` — launch one agent in its pane.
   - `providers_seats_from_config` — seat roster with kinds, for planners.
 

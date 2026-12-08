@@ -32,7 +32,7 @@ goes RED until its `profile.env` lists that variable in `TOOLCHAIN_VARS`.
   they are the record, and a second mirror of the same workspace is refused while they are live. A failed build
   prints the command that closes its space and never runs it. Exit 0 built and verified, 1 refused or failed, 2 usage.
 - **`stampede up` reconciles the worktree pool before seating** (SWEEP-1, design §4.A). Before the seating loop,
-  the supervisor runs `scripts/worktree-sweep.sh --apply --force --swarm-only --slug <slug>` behind a step banner;
+  the launcher runs `scripts/worktree-sweep.sh --apply --force --swarm-only --slug <slug>` behind a step banner;
   a nonzero sweep exit fails the boot closed. A crashed or interrupted swarm boots clean on the next start with no
   operator surgery.
 - `--swarm-only` (with `--slug`, `$PROJECT_SLUG`, or the slugified repo name) on `scripts/worktree-sweep.sh`: the
