@@ -2,12 +2,13 @@
 # lib/cli/stampede-doctor.sh — `stampede doctor` (PUB-2)
 #
 # Provider-aware health check: one table row per configured seat —
-# seat → kind → resolved binary → version → OK/MISSING/SKIP with an
-# actionable remediation — followed by the preflight matrix.
+# seat → kinds → OK, FALLBACK, MISSING, BAD-KIND, or SKIP — followed by
+# the preflight matrix. OK names the resolved binary and version; FALLBACK
+# names the later kind that is usable.
 #
-# Exit: 0 when every ENABLED seat's provider probes OK and preflight has no
-# errors; 1 otherwise. Disabled seats (enabled = false) report SKIP and
-# never affect the exit code — you opted out, you don't get gaslit.
+# Exit: 0 when every ENABLED seat's provider is usable (OK or FALLBACK) and
+# preflight has no errors; 1 otherwise. Disabled seats (enabled = false)
+# report SKIP and never affect the exit code — you opted out, you don't get gaslit.
 
 stampede_cmd_doctor() {
   local root repo="${REPO_DIR:-$PWD}" config="${STAMPEDE_CONFIG:-}" seat kind enabled

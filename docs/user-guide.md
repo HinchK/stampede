@@ -144,7 +144,8 @@ stampede worktree /path/to/your/repo --swarm-only    # the launch's scope
 
 Add `--slug <project-slug>` to `--swarm-only` when `[swarm] name` in
 `swarm.config.toml` differs from the repository's directory name. Without
-it the sweep derives the slug from the directory name.
+`--slug`, the sweep uses `PROJECT_SLUG` when that is set, and otherwise
+the slugified directory name.
 
 `stampede worktree /path/to/your/repo --apply --force` without
 `--swarm-only` is the manual sweep. It removes clean merged worktrees, and
