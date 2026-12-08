@@ -40,9 +40,9 @@ more likely than a decision to ignore you.
 
 ## Supported versions
 
-There are no releases or tags. `main` is the only supported branch: fixes land
-there and nothing older is backported. If you are running a fork or an older
-checkout, rebase onto `main` before reporting.
+Tags exist through `v0.7.0` (`VERSION`, `CHANGELOG.md`). `main` is the only
+supported branch: fixes land there and nothing older is backported. If you are
+running a fork or an older checkout, rebase onto `main` before reporting.
 
 ## Scope
 

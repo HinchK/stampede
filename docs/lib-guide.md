@@ -170,7 +170,7 @@ leases, or owns semantics change.
   - `owns_normalize` / `owns_parse_line` / `owns_parse_ticket` — parse and normalize owns entries.
   - `owns_entry_overlaps` / `owns_overlaps` — path-overlap predicates (entries and whole lines).
   - `partition_check` — block a candidate ticket against active tickets and open blockers.
-  - `ticket_blockers_open` — unresolved `deps:` check.
+  - `ticket_blockers_open` — `blocked_by:` / `depends_on:` ids that are not yet terminal.
   - `lease_acquire` / `lease_release` / `lease_list` / `lease_reconcile` — the exclusive-dispatch lease layer over `leases.json`.
   - `partition_drift_check` — after GREEN, record files touched outside the ticket's owns.
   - `partition_suggest` — propose an owns line from a ticket's diff.
@@ -207,7 +207,8 @@ positioning for seats. Touch it only when pane layout changes.
 - **Public functions:**
   - `split_pane` — split a pane (direction, ratio, cwd).
   - `tab_by_label` — find or create a labeled tab in a workspace.
-  - `check_and_relocate_geometry` — assert/repair the expected pane arrangement.
+  - `check_and_relocate_geometry` — no-op (`return 0`). A rescue tab per cramped pane left an empty shell, so the check no longer moves panes.
+  - `enforce_tab_pane_limit WS_ID [MAX_PANES]` — count live panes per tab; name every tab over the cap (default 4) on stderr and return 1. Read-only: it never moves or closes panes.
 
 ### `lib/mirror.sh`
 
@@ -422,7 +423,7 @@ Shared utilities everything sources: slugify, session ids, the hermetic gate exe
 its bound, timeout resolution, evidence hashing. Touch it rarely and carefully — everything
 depends on it.
 
-- **Consumers:** sourced by 16 shell entry points (`herdr-loop-swarm.sh`,
+- **Consumers:** sourced by 17 shell entry points (`herdr-loop-swarm.sh`,
   `loop-bot-herd.sh`, `scripts/worktree-sweep.sh`, and the lib modules). Tests:
   `test_gate_hermetic.sh` for the gate itself; `test_console_helpers.sh` for the console
   helpers; `test_preflight_hygiene.sh` for `lock_reap_stale`; `test_async_gate.sh`,

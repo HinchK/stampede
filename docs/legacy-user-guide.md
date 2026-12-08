@@ -274,11 +274,11 @@ bin/stampede headless /tmp/demo --max-tickets 3 --timeout 1200
 ```
 
 Under the hood, `stampede headless` executes an automated pipeline per ticket:
-1. **Intake & Partition Check**: Scans `maps/tickets/` for `status: backlog` or `status: queued`. Verifies that the ticket's `owns:` declaration does not overlap with any active ticket or existing lease in `.herdr-swarm/leases/`.
+1. **Intake & Partition Check**: Scans `maps/tickets/` for `status: backlog` or `status: queued`. Verifies that the ticket's `owns:` declaration does not overlap with any active ticket or existing lease in `.herdr-swarm/leases.json`.
 2. **Ephemeral Worktree Provisioning**: Creates an isolated worktree at `.herdr-swarm/worktrees/<seat>` rooted on a fresh branch `swarm/<slug>/<seat>`.
-3. **Subprocess Dispatch**: Spawns the vendor CLI directly as a background subprocess (no Herdr pane). Delivers the ticket brief via argv pointer (`.herdr-swarm/state/channel/<seat>-brief.md`).
+3. **Subprocess Dispatch**: Spawns the vendor CLI directly as a background subprocess (no Herdr pane). Delivers the ticket file as an argv pointer (`BRIEF (file): <absolute path>`) and names a reply file under `.herdr-swarm/channel/<worker>-<nonce>.md`.
 4. **Suite Gate & In-Batch Critique**: Once the worker commits and emits `ARCH DONE #<ticket> <sha>`, the supervisor runs your real test suite. If the test fails (`RED`), headless mode feeds the error back to the worker in an automated critique turn (up to `max_verdict_attempts`, default 2).
-5. **CAS Arbiter Drain**: When the suite passes (`GREEN`), the arbiter acquires `.arbiter-drain.lock`, compare-and-swap merges the commit into `swarm/<slug>/integration`, releases the partition lease, and advances to the next ticket.
+5. **CAS Arbiter Drain**: When the suite passes (`GREEN`), the arbiter acquires `arbiter.lock`, compare-and-swap merges the commit into `swarm/<slug>/integration`, releases the partition lease, and advances to the next ticket.
 
 ### Command flags and configuration
 
@@ -286,20 +286,19 @@ Under the hood, `stampede headless` executes an automated pipeline per ticket:
 |---|---|---|
 | `[dir]` | `$PWD` | Target repository path |
 | `--max-tickets N` | `5` | Stop after draining $N$ tickets, even if more remain in the queue |
-| `--timeout M` | `1800` (30 min) | Whole-batch wall-clock timeout in seconds (POSIX exit code `124` or `3`) |
-| `--mode M` | `sequential` | Queue processing strategy |
+| `--timeout M` | `1800` (30 min) | Whole-batch wall-clock timeout in seconds (exit `3` only when every dispatched ticket is already green) |
 
 Environment variable overrides (`emit_env_wins`) take precedence over `swarm.config.toml`:
 - `CONFIG_HEADLESS_MAX_ATTEMPTS`: Re-verdict retry ceiling before dead-lettering (default: `2`).
-- `CONFIG_HEADLESS_WORKER_TIMEOUT_S`: Per-worker wall-clock timeout in seconds (default: `900`).
+- `CONFIG_HEADLESS_WORKER_TIMEOUT_S`: Per-worker wall-clock timeout in seconds (default: `600`).
 - `HL_KILL_GRACE_S`: Grace period between SIGTERM and SIGKILL escalation (default: `5`).
 
 ### Exit codes (fail-closed CI contract)
 
 The command exits with deterministic status codes so automated pipelines can halt or alert immediately:
-- **`0`**: Success. All eligible tickets were drained green, or the backlog was already empty.
-- **`1`**: Dead-letter / failure. At least one ticket failed tests beyond the retry budget, crashed, or hit an unresolvable error.
-- **`3` / `124`**: Batch timeout. The whole-batch `--timeout` expired before completion.
+- **`0`**: Success. Every dispatched ticket concluded green and this run wrote no dead-letter record, or the backlog was already empty.
+- **`1`**: Dead-letter / failure. A usage or configuration error, a dead-letter record from this run, or a dispatched ticket whose latest record is not green.
+- **`3`**: The batch wall clock stopped the run before another dispatch, and every ticket already dispatched had concluded green.
 
 ### Dead-letter handling & diagnostics
 
@@ -307,10 +306,10 @@ When a worker crashes, tests remain red past the retry budget, or a ticket canno
 1. The ticket's partition lease is released so other tasks are not starved.
 2. A structured incident record is appended to `.herdr-swarm/dead-letter.jsonl`:
    ```json
-   {"ticket":"DEMO-1","seat":"arch-1","reason":"worker exited rc=1 without a verdict — worker log: /tmp/demo/.herdr-swarm/logs/arch-1.log","timestamp":1727730000}
+   {"ts":1727730000,"session":"<session>","ticket":"DEMO-1","sha":"<sha>","reason":"worker exited rc=1 without a verdict — worker log: /tmp/demo/.herdr-swarm/logs/headless-<seat>.log"}
    ```
 3. A human-readable alert is written to `.herdr-swarm/headless-notices.log` and printed to stderr.
-4. The exact failure reason and path to the raw vendor output log (`.herdr-swarm/logs/<seat>.log`) are displayed, allowing immediate root-cause inspection.
+4. The exact failure reason and path to the raw vendor output log (`.herdr-swarm/logs/headless-<seat>.log`) are displayed, allowing immediate root-cause inspection.
 
 ### Target repository requirements
 
@@ -350,7 +349,7 @@ Before running headless batch mode against a target repository, ensure three ope
 | doctor row `MISSING` | that seat's CLI absent | install per the row's pointer, or disable the seat |
 | launcher aborts before seating | profile fail-closed (no remote / no test runner) | add remote or set `REPO`/`TEST_CMD` in `<target>/.herdr-swarm/profile.env` |
 | `verify` times out | agent still booting | re-run with a bigger timeout: `verify <dir> 60000` |
-| nothing integrates after a GREEN | arbiter is operator-invoked | `init-ref` once, then `drain` with `TEST_CMD` set |
+| nothing integrates after a GREEN | arbiter is operator-invoked | `init-ref` once, then `drain` with a runnable `TEST_CMD` |
 | `promote` refuses | by design | read the refusal, then re-run with `--confirm` |
 | headless worker dies in ~2s (`ProviderModelNotFoundError`) | target repo lacks model pin | set `"model"` in target repo `.opencode/opencode.json` |
 | headless worker fails (`auto-rejecting external_directory`) | sandbox rejects reading root `maps/tickets/` | set `"permission": {"external_directory": "allow"}` in `.opencode/opencode.json` |
