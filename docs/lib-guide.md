@@ -442,15 +442,15 @@ depends on it.
   - `say` / `step` / `note` / `warn` / `good` / `bad` — the console vocabulary: plain line,
     step bullet, dim note, warning, success, failure (`bad` writes to stderr). Each is
     defined only when the caller has not already defined it (SEATMOD-2): a sourced file
-    replaces same-named functions, and `bad` is the failure counter in a dozen test suites.
+    replaces same-named functions, and `bad` is the failure counter in the shell test suites that define it.
   - `telemetry_session_id` — stable per-project session id.
   - `herdr_has_wait_output` — capability probe for herdr read flags.
   - `gate_exec DIR TMPDIR SECONDS CMD [PROFILE]` — run `sh -c CMD` in DIR under an explicit
     allowlist: `PATH`, `HOME`, `CI=true`, the `TMPDIR` passed, and the toolchain variables
     the profile approves (ARB-HERM-1, GATE-HERM-2, #164). Exit 124 expired, 125 no runner
     or runner failed, 126/127 cannot execute or not found, 128+N died by signal, and 127
-    when DIR is missing. The gate log's first line is always the suite's; the line naming
-    the profile comes last.
+    when DIR is missing. The line naming the profile is written after the suite, so it
+    comes last.
   - `resolve_gate_timeout` — the gate's bound, in order: `TIMEOUT_BIN` (strict), `timeout`,
     `gtimeout`, then `lib/gate_timeout.py`. Or the remedy and rc 1, which callers must
     treat as "this gate cannot run" and never as a verdict.

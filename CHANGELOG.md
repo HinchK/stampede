@@ -110,7 +110,8 @@ goes RED until its `profile.env` lists that variable in `TOOLCHAIN_VARS`.
 - Under `--swarm-only` the sweep salvages a dirty in-scope worktree only on death evidence (SWEEP-2). An
   unledgered dirty worktree (a sibling swarm's live seat) is preserved with a warning.
 - An inconclusive integration gate (timeout, missing executable, harness failure) is recorded as UNDETERMINED
-  and left queued with the integration ref unchanged; only an assertion failure is `integration_red`.
+  and left queued with the integration ref unchanged. An assertion failure, or a tree that is not the
+  candidate before or after the suite, is `integration_red`.
 - Claude seats wait for readiness through `agent wait` (interactive-ready); the TUI's alternate screen scrolled
   the brief anchor away and `pane wait-output` timed out. Unready critical seats are reported at startup.
 - `scripts/ci-local.sh --gnu-sim` never ran the gate. It started `make check` in a stock `ubuntu:24.04`, which
