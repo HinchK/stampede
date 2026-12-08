@@ -126,7 +126,7 @@ This architecture explicitly distinguishes **integration** from **promotion**:
 
 ## 6. Amendment (2026-10-15, PR #157): Drain Is Explicit Again
 
-The frontier-swarm workflow puts a human inspection between a GREEN gate and integration. `cmd_once` no longer calls `arbiter_auto_drain`, so ordinary watcher passes leave GREEN candidates queued. Draining happens only through an explicit command: a human `stampede arbiter <dir> drain`, or the supervisor's `drain-queued` subcommand for deliberate automation. `arbiter_enqueue_and_drain` stays available to headless callers that opt in. `tests/test_manual_arbiter.sh` guards that a normal pass never drains.
+The frontier-swarm workflow puts a human inspection between a GREEN gate and integration. `cmd_once` no longer calls `arbiter_auto_drain`, so ordinary watcher passes leave GREEN candidates queued. Draining happens only through an explicit command: a human `stampede arbiter <dir> drain`, or the supervisor's `drain-queued` subcommand for deliberate automation. The CLI `enqueue` subcommand calls `arbiter_enqueue` and leaves the candidate queued; `enqueue-and-drain` is the separate command. Section 4.A item 3 describes the earlier wiring. `arbiter_enqueue_and_drain` stays available to callers that opt in. `tests/test_manual_arbiter.sh` guards that a normal pass never drains.
 
 This reverses the "Zero Operator Drain Burden" consequence above for interactive swarms. Sections 4.A and 4.C still describe the drain itself. Section 4.B now describes the `drain-queued` path, not the polling loop. Leases still release only on integration evidence (DOG-16), so a ticket stays leased until a human drains it.
 

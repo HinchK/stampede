@@ -74,7 +74,7 @@ We adopted **Option A**, implemented across tickets HEADLESS-3 through HEADLESS-
 |                                   |                                               |
 |                    +--------------v--------------+                                |
 |                    |     worktree_provision      |                                |
-|                    |   (.herdr-swarm/worktrees)  |                                |
+|                    |   (once, before the loop)   |                                |
 |                    +--------------+--------------+                                |
 |                                   |                                               |
 |                    +--------------v--------------+                                |
@@ -90,8 +90,8 @@ We adopted **Option A**, implemented across tickets HEADLESS-3 through HEADLESS-
 |        +--------------------------+--------------------------+                    |
 |        | (green)                                             | (RED / drift)      |
 |  +-----v------------------+                    +-------------v-------------+      |
-|  | arbiter_enqueue_and_   |                    | Re-verdict Ceiling Check  |      |
-|  | drain (ADR 0014)       |                    | (attempts >= max_attempts)|      |
+|  | enqueue, then drain    |                    | Re-verdict Ceiling Check  |      |
+|  | (after each ticket)    |                    | (attempts >= max_attempts)|      |
 |  +------------------------+                    +-------------+-------------+      |
 |                                                              |                    |
 |                                            +-----------------+-----------------+  |
@@ -117,8 +117,8 @@ stampede headless [dir] [--max-tickets N] [--timeout M]
   - `--timeout M`: Global wall-clock timeout for the entire batch in seconds (default: `1800` / 30 minutes).
 - **Fail-Closed Profiling**: Calls `ensure_profile "$dir"` (`lib/profile.sh`) before any dispatch. If toolchain detection fails or tests are unrunnable, the batch aborts immediately.
 - **Supervisor Function Sourcing**: Sets `HEADLESS_MODE=1` and sources `loop-bot-herd.sh status` to inherit seat bindings, telemetry sessions, and gate functions directly without duplicating logic.
-- **Reviewer Loop Policy in Batch Mode**: The interactive reviewer loop is explicitly disabled (`CONFIG_REVIEW_LOOP=0`). Green verdicts route directly to `arbiter_enqueue_and_drain` (pre-REV-5 path). Quality is guaranteed by the Suite Gate and re-verdict ceilings; multi-round critique reviews are reserved for interactive mode or dedicated review sweeps.
-- **Worktree Isolation and Arbiter Integration**: Every headless worker operates in an isolated worktree provisioned via `worktree_provision "$seat_key"` (`lib/worktree.sh`) and tracked in `.herdr-swarm/seats.json` (v2 schema). This ensures `resolve_seat_gate()` detects the seat as isolated, enabling automatic enqueue to `swarm/<slug>/integration` upon a green verdict. Running workers on the root checkout is strictly refused.
+- **Reviewer Loop Policy in Batch Mode**: The interactive reviewer loop is explicitly disabled (`CONFIG_REVIEW_LOOP=0`). A green verdict takes the pre-REV-5 `ENQUEUE` path (`review_loop_on_gate_green` prints `ENQUEUE`, and the supervisor calls `arbiter_enqueue`). The candidate stays queued until `headless_drain_and_release` runs `arbiter_drain` after that ticket, and once more after the batch's last gate reap. Quality is guaranteed by the Suite Gate and re-verdict ceilings; multi-round critique reviews are reserved for interactive mode or dedicated review sweeps.
+- **Worktree Isolation and Arbiter Integration**: Every headless worker operates in one isolated worktree, provisioned once via `worktree_provision "$seat_key"` (`lib/worktree.sh`) before the ticket loop and tracked in `.herdr-swarm/seats.json` (v2 schema). `<seat-key>` is the roster key (`arch_1` when that seat is in the roster), so the directory is `.herdr-swarm/worktrees/<seat-key>` on `swarm/<slug>/<seat-key>`. This ensures `resolve_seat_gate()` detects the seat as isolated, so a green verdict can be enqueued. Running workers on the root checkout is strictly refused.
 - **Deterministic Queue Intake**: Iterates through `maps/tickets/*.md` sorted in lexical filename order, selecting tickets with frontmatter `status: backlog` or `status: queued`.
 - **Partition and Lease Protection**: Evaluates `partition_check` (`lib/partition.sh`). Status 0 (clear) and status 2 (exclusive-clear) proceed to `lease_acquire`; status 1 (partition collision) parks the ticket without dispatching.
 

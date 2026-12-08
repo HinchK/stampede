@@ -35,7 +35,8 @@ stampede_cmd_headless() {
 Usage: stampede headless [dir] [--max-tickets N] [--timeout M]
 
 Unattended batch: dispatch backlog and queued tickets from <dir>/maps/tickets to
-headless worker subprocesses, gate every verdict, dead-letter failures.
+headless worker subprocesses, gate every verdict, drain queued records,
+dead-letter failures.
 No Herdr daemon, no panes.
 
   dir             target repo (default: \$PWD)
