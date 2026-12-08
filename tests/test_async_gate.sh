@@ -1172,6 +1172,29 @@ grep -q 'PROFILE_ENV="\$PROFILE_ENV"' "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." 
 export PATH="$G21_REAL_PATH"
 export CONFIG_REVIEW_LOOP="$G21_REAL_LOOP"
 
+# ── 22: DRIFT-DEDUP-1 — a stale anchor still in the pane is recorded once ──
+# The harvest re-reads each pane every poll, so a STALE verdict line that
+# stays visible used to append a new stale row (and a new worker nudge) on
+# every pass — 109 rows for 2 tickets in a live ledger. One drift row per
+# (ticket, sha, kind); once the tree is clean the same sha must still gate.
+# harvest_verdicts runs under this suite's `set -e` here, but its stale path
+# nudges the worker through the section-21 stub PATH; a non-zero return from
+# that nudge is not what 22 asserts, so a failure is logged and tolerated.
+G22_WT="$WTA"
+G22_SHA=$(git -C "$G22_WT" rev-parse HEAD)
+printf 'stray\n' > "$G22_WT/stray22.txt"
+VERDICT_A="ARCH DONE #S22 $G22_SHA"; VERDICT_B=""
+harvest_verdicts > /dev/null 2>>"$TEST_DIR/h22.err" || { cat "$TEST_DIR/h22.err" >&2; true; }
+harvest_verdicts > /dev/null 2>>"$TEST_DIR/h22.err" || { cat "$TEST_DIR/h22.err" >&2; true; }
+harvest_verdicts > /dev/null 2>>"$TEST_DIR/h22.err" || { cat "$TEST_DIR/h22.err" >&2; true; }
+G22_ROWS=$(jq -r -s '[.[] | select((.ticket | tostring) == "S22")] | length' "$LOG")
+expect 22a "$G22_ROWS" 1 "three passes over one stale anchor append exactly one row"
+expect 22b "$(last_suite_of S22)" stale "the single row is the stale drift record"
+rm -f "$G22_WT/stray22.txt"
+harvest_verdicts > /dev/null 2>>"$TEST_DIR/h22.err" || { cat "$TEST_DIR/h22.err" >&2; true; }
+reap_until S22 green 15
+expect 22c "$(last_suite_of S22)" green "a cleaned-up tree at the same sha is gated, not suppressed"
+
 # ── summary ────────────────────────────────────────────────────────────────
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 (( FAIL == 0 ))

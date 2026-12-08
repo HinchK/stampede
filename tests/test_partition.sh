@@ -314,6 +314,19 @@ else
   sup_bad 17a "dispatch of disjoint ticket blocked"
 fi
 
+# 17a2: SESSION-1 — the dispatch is traced with its measured prompt size and
+# the session id, so `army score` can report prompt_bytes.
+D16_LINE=$(grep -m1 "^agent prompt arch-1-x " "$PROMPTS" || true)
+D16_BYTES=$(printf '%s' "${D16_LINE#agent prompt arch-1-x }" | LC_ALL=C wc -c | tr -d ' ')
+if jq -e -s --argjson n "$D16_BYTES" --arg sid "$(cat "$STATE/telemetry-session")" \
+     'any(.[]; .event_type == "dispatch.prompt" and .agent == "arch-1-x" and .ticket_num == "DOG16-A"
+        and .session_id == $sid and .payload.prompt_bytes == $n and $n > 0)' \
+     "$STATE"/traces/*.jsonl > /dev/null 2>&1; then
+  sup_ok 17a2 "dispatch trace carries prompt_bytes ($D16_BYTES) and the session id"
+else
+  sup_bad 17a2 "no dispatch.prompt trace with prompt_bytes=$D16_BYTES"
+fi
+
 # 17b: overlapping ticket blocked fail-closed — holder named, nothing sent
 grc=0; BLK=$(dispatch_partition_guard arch-2-x "$D16_B" 2>&1) || grc=$?
 n0=$(prompts_n)

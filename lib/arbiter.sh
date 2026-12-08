@@ -85,12 +85,17 @@ _arb_queue_write() (
   [[ -f "$input" ]] || input=/dev/null
   jq -e -s 'all(.[]; type == "object")' "$input" >/dev/null || return 1
   tmp=$(mktemp "${ARB_QUEUE}.tmp.XXXXXX") || return 1
+  # SESSION-1: rows entering the queue carry the telemetry session id so
+  # `army score` can join the ledger to the trace. Later status rewrites keep
+  # it (they only add fields); a caller-supplied session_id wins.
+  local sid
+  sid=$(telemetry_session_id "$ARB_STATE")
   case "$op" in
     record)
-      jq -sc --argjson row "$1" '. + [$row] | .[]' "$input" > "$tmp" || return 1
+      jq -sc --argjson row "$1" --arg sid "$sid" '. + [{session_id: $sid} + $row] | .[]' "$input" > "$tmp" || return 1
       ;;
     enqueue)
-      row="$1"
+      row=$(jq -c --arg sid "$sid" '{session_id: $sid} + .' <<<"$1") || return 1
       if jq -e -s --argjson row "$row" \
         'any(.[]; (.ticket | tostring) == $row.ticket and .sha == $row.sha and .status == "queued")' "$input" >/dev/null; then
         printf 'duplicate\n'
@@ -176,13 +181,14 @@ _arb_verdict_record() { # TICKET SEAT SHA [GATE_LOG]
   local full
   full=$(git -C "$ARB_REPO" rev-parse "${sha}^{commit}") || return 1
   mkdir -p "$ARB_STATE"
-  local extra="{}" d=""
+  local extra="{}" d="" sid
+  sid=$(telemetry_session_id "$ARB_STATE")
   d=$(evidence_sha256 "$gate_log") || d=""
   if [[ -n "$d" ]]; then
-    extra=$(jq -cn --arg host "$(evidence_host)" --argjson pid "$$" --arg d "$d" --arg log "$gate_log" \
-      '{host: $host, pid: $pid, gate_log_sha256: $d, log: $log}')
+    extra=$(jq -cn --arg host "$(evidence_host)" --argjson pid "$$" --arg d "$d" --arg log "$gate_log" --arg sid "$sid" \
+      '{host: $host, pid: $pid, gate_log_sha256: $d, log: $log, session_id: $sid}')
   else
-    extra=$(jq -cn --arg host "$(evidence_host)" --argjson pid "$$" '{host: $host, pid: $pid}')
+    extra=$(jq -cn --arg host "$(evidence_host)" --argjson pid "$$" --arg sid "$sid" '{host: $host, pid: $pid, session_id: $sid}')
   fi
   jq -cn --argjson ts "$(date +%s)" --arg t "$t" --arg seat "$seat" --arg sha "$full" \
     --argjson extra "$extra" \
