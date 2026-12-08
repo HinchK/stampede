@@ -575,8 +575,9 @@ their delivery protocol change.
 ### `lib/telemetry.py`
 
 Local-only event log: structured JSONL under `.herdr-swarm/traces/` plus the live ANSI
-stream the Ops pane shows. Zero network — nothing leaves the machine. Touch it when event
-shapes or the stream display change.
+stream. A bounded launch shows it in the Logs tab `telemetry-stream` pane; a legacy
+unbounded install shows it in the Ops anchor. Zero network — nothing leaves the machine.
+Touch it when event shapes or the stream display change.
 
 - **Consumers:** `herdr-loop-swarm.sh`, `loop-bot-herd.sh`, `lib/arbiter.sh`,
   `lib/cli/stampede-quota.sh`; compiled by `make lint`. Tests: `test_telemetry.sh`.

@@ -12,9 +12,9 @@
 
 Milestone 1 established the foundations, profile detection, fail-closed test gating, slug namespacing, and safe workspace lifecycle for a single sequential herd. In Milestone 1, all agents operate in the root repository checkout (`$PWD`) on a single branch.
 
-**Phase 2** evolves the swarm from sequential execution into a **concurrent, parallel worker swarm**. Using native `git worktree` isolation, multiple worker agents (`arch`, `worker-docs`, parallel code sub-agents) work simultaneously on independent tasks without file collisions, branch switching conflicts, or Git lock contention. 
+**Phase 2** evolves the swarm from sequential execution into a **concurrent, parallel worker swarm**. Using native `git worktree` isolation, multiple worker agents (`arch_1`, `docs`, parallel code sub-agents) work simultaneously on independent tasks without file collisions, branch switching conflicts, or Git lock contention.
 
-Completed worktree branches are independently verified via the Suite Gate within their respective worktree environments and promoted to the base branch through an arbiter integration pipeline.
+Completed worktree branches are independently verified via the Suite Gate within their respective worktree environments. A green sha is merged onto the integration ref; the base branch moves only on a human promote.
 
 ---
 
@@ -22,11 +22,11 @@ Completed worktree branches are independently verified via the Suite Gate within
 
 ```mermaid
 flowchart TD
-    Human["👤 Human Driver\n(promote --confirm or promote --pr)"] --> Looper["🔄 looper (AGY)\nBounded orchestrator"]
+    Human["👤 Human Driver\n(promote --confirm or promote --pr --confirm)"] --> Looper["🔄 looper (AGY)\nBounded orchestrator"]
 
     subgraph RootWorkspace ["Root checkout (CWD: $PWD / base branch)"]
         Looper
-        Telemetry["📊 telemetry-stream (lib/telemetry.py)\nLive Ops Event Stream"]
+        Telemetry["📊 telemetry-stream (lib/telemetry.py)\nLogs tab"]
     end
 
     subgraph Worktrees ["Isolated Git Worktrees (.herdr-swarm/worktrees/)"]
@@ -52,7 +52,7 @@ flowchart TD
 ```
 
 ### Topology Principles:
-1. **Root Anchors**: The bounded looper and the agentless worklog, troubleshooting, and handoff panes stay in `$PWD` on the base branch. A new `stampede setup` sets `worktree = true` on every other role (`pm`, `gh`, `docs`, architect, `helper`).
+1. **Root Anchors**: The bounded looper stays in `$PWD` on the base branch, with the agentless Logs-tab panes (telemetry-stream, supervisor, worklog, and the handoff tail, or the routing proxy when `[proxy]` is enabled). A new `stampede setup` sets `worktree = true` on every other role (`pm`, `gh`, `docs`, architect, `helper`).
 2. **Worker Isolation**: Each isolated seat gets a directory under `.herdr-swarm/worktrees/<seat>` on branch `swarm/<slug>/<seat>`, where `<seat>` is the seat key (`arch_1`, `pm`, …).
 3. **Common Object Store**: All worktrees share the primary `.git/` object database. No full clones or duplicate histories are created.
 
@@ -157,7 +157,7 @@ A green verdict enqueues the gated sha. `arbiter_drain` merges that sha — not 
 
 ### Arbiter Rules:
 1. **Integration ref**: drain does not fast-forward or squash the seat branch into the base branch, and it does not rebase. A conflict is aborted and recorded. When `TEST_CMD` is unset, `none`, or `true`, the ref advances with no suite.
-2. **Pull request**: `promote --pr` pushes `swarm/<slug>/integration` and runs `gh pr create --base "$BASE_BRANCH" --head "swarm/<slug>/integration"`.
+2. **Pull request**: `promote --pr` needs the same human gate as a local promote (`--confirm`, `PROMOTE_CONFIRM=1`, or a valid session grant). It then pushes `swarm/<slug>/integration` and runs `gh pr create --base "$BASE_BRANCH" --head "swarm/<slug>/integration"`.
 3. **Base branch**: `promote --confirm`, `PROMOTE_CONFIRM=1`, or a valid session grant fast-forwards the integration ref into the base branch inside the root checkout (`merge --ff-only`). The grant does not push the base branch. Pushing the base branch or tags stays a separate human act.
 
 ---
@@ -179,8 +179,8 @@ Teardown must be cleanly separated between disposable worktrees and permanent Gi
 
 | Milestone | Deliverable | Primary Assets | Done-Criteria |
 |---|---|---|---|
-| **Phase 2.1** | Worktree Lifecycle Engine | `lib/worktree.sh` | Clean creation, dependency bootstrap, and force pruning with 0 shellcheck warnings. |
-| **Phase 2.2** | Seat Ledger & Launcher Wiring | `herdr-loop-swarm.sh`, `lib/lifecycle.sh` | Support `--worktree` flag; persist `worktree_dir` in `seats.json`; prune during `down`. |
+| **Phase 2.1** | Worktree Lifecycle Engine | `lib/worktree.sh` | Clean creation, lock, and salvage-before-remove. Provision does not bootstrap dependencies. The force flag does not skip salvage. |
+| **Phase 2.2** | Seat Ledger & Launcher Wiring | `herdr-loop-swarm.sh`, `lib/lifecycle.sh` | A seat's `worktree = true` provisions the worktree; persist `worktree_dir` and `branch` in `seats.json`; prune during `down`. |
 | **Phase 2.3** | Task Partition Checker | `lib/partition.sh` | Validates file ownership sets; rejects overlapping write targets. |
 | **Phase 2.4** | Multi-Worktree Supervisor Gate | `loop-bot-herd.sh` | Runs test runner concurrently within target worktree directories; logs per-worktree verdicts. |
-| **Phase 2.5** | Arbiter PR & Merge Engine | `lib/arbiter.sh` | Synthesizes verified branches into single coherent PRs or fast-forward merges. |
+| **Phase 2.5** | Arbiter PR & Merge Engine | `lib/arbiter.sh` | Compare-and-swap the gated sha onto the integration ref. A human promote fast-forwards the base branch or opens a pull request. |

@@ -46,8 +46,9 @@ Use the path chosen during setup:
 ```
 
 The first launch builds the Herdr layout, seats the chosen model agents
-(including the bounded looper), starts the supervisor, and opens model-free
-worklog, troubleshooting, and handoff panes in Ops. Each looper decision
+(including the bounded looper), and opens model-free panes in the Logs tab:
+telemetry, the supervisor, the worklog, and the handoff tail. With `[proxy]`
+enabled, the proxy pane takes the handoff cell. Each looper decision
 uses one fresh, bounded AGY call from durable state; the Herdr agent seat
 persists while the swarm is up. Usage is recorded in
 `.herdr-swarm/looper-usage.jsonl`. A repeated launch reuses managed panes
@@ -91,8 +92,8 @@ see [The worktree sweep](#the-worktree-sweep).
 4. **Seats each agent.** A seat that is running is kept. A seat that crashed
    or never finished starting is started again. See
    [Seat recovery](#seat-recovery).
-5. **Starts the supervisor** and the model-free worklog, troubleshooting,
-   and handoff panes.
+5. **Starts the supervisor** in the Logs tab, beside the model-free telemetry,
+   worklog, and handoff panes (the proxy pane when `[proxy]` is enabled).
 
 A step that cannot finish safely stops the launch. Stampede never continues
 with a half-built swarm. See [When startup stops](#when-startup-stops).
@@ -377,7 +378,7 @@ enter the queue while an integration test is running.
 
 An integration gate that times out or cannot run reports `UNDETERMINED`.
 The candidate stays queued and the drain stops at that ticket. The queue
-record and Ops trace carry the reason, plus the exit code and log when
+record and telemetry trace carry the reason, plus the exit code and log when
 available. Fix the test environment or timeout setting, then run `drain`
 again to test the same candidate. A failing assertion produces `RED` and
 returns the ticket to the worker for repair.

@@ -33,8 +33,9 @@ agents or run the arbiter. Local models are deferred to a future release.
 
 The project manager, GitHub, docs, architect, and helper seats each use an
 isolated Git worktree. The bounded looper is a seated AGY agent in the repo
-root (critical: launch it or fail closed). Ops worklog,
-troubleshooting, and handoff panes run without model sessions. Each looper
+root (critical: launch it or fail closed). The Logs tab keeps telemetry, the
+supervisor, the worklog, and the handoff tail without model sessions; with
+`[proxy]` enabled the proxy pane takes the handoff cell. Each looper
 decision is one fresh AGY turn; usage is recorded in
 `.herdr-swarm/looper-usage.jsonl`.
 
