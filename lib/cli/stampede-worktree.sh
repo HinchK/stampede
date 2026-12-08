@@ -4,7 +4,7 @@
 # Dispatches worktree audit and sweep commands to scripts/worktree-sweep.sh.
 #
 # Usage:
-#   stampede worktree [dir] [--apply] [--force] [--base <ref>]
+#   stampede worktree [dir] [--apply] [--force] [--swarm-only] [--slug <slug>] [--base <ref>]
 
 stampede_cmd_worktree() {
   local root

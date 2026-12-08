@@ -73,7 +73,7 @@ with or without `--pr`, or the time-boxed grant that `lib/cli/stampede-autopilot
 | `cli/stampede-quota.sh` | cli | `stampede quota` — provider headroom readout |
 | `cli/stampede-setup.sh` | cli | `stampede setup` — guided config wizard |
 | `cli/stampede-status.sh` | cli | `stampede status --rich` — trust dashboard |
-| `cli/stampede-version.sh` | cli | `stampede version` — version + release status |
+| `cli/stampede-version.sh` | cli | `stampede version` — print VERSION and git describe |
 | `cli/stampede-worktree.sh` | cli | `stampede worktree` — audit/sweep worktrees |
 | `common.sh` | core | shared helpers: slugify, console output, gate_exec, timeouts, evidence, lock reaping |
 | `config.sh` | core | TOML → safely-quoted environment exports |
@@ -125,7 +125,7 @@ Touch it when integration ordering, the queue's JSONL records, or the promote ga
   - `arbiter_drain` — when `TEST_CMD` is runnable, gate each queued tip, then fast-forward the integration ref and record outcomes; with `TEST_CMD` unset, `none`, or `true`, advance the ref with no suite. Keeps going past conflicts (#172).
   - `arbiter_pr_body` — render the PR body file from queue history.
   - `arbiter_grant_session` / `arbiter_revoke_session` — time-boxed promote grant and its revocation.
-  - `arbiter_promote` — push integration to base (human gate; `--pr` opens a PR).
+  - `arbiter_promote` — fast-forward the base branch inside the root checkout (human gate; `--pr` pushes the integration branch and opens a PR).
   - `arbiter_init_ref` — create the integration ref at the base commit; refuses if the ref already exists.
 
 ### `lib/worktree.sh`
@@ -599,7 +599,7 @@ sync rules change.
 - **Consumers:** human-run directly (no runtime consumer); sources `lib/profile.sh` for
   the repo slug. Tests: `test_gh_sync.sh` (fake `gh`), `test_repo_state.sh`.
 - **Contract:** executed — `lib/gh_sync.sh [--dry-run] [--apply|--sync] [--repo OWNER/REPO]
-  [--target-dir DIR] [--direction push|pull|both] [--ticket ID_OR_FILE] [--json]`
+  [--target-dir DIR] [--direction push|pull|both] [--ticket ID_OR_FILE] [--json] [--quiet]`
   (default: dry-run).
 - **Public surface:** `show_help`; the reconciliation engine is the script's `main` flow
   (not function surface).
@@ -612,8 +612,9 @@ arguments. Each wrapper is deliberately thin — policy lives in the module bene
 
 ### `lib/cli/stampede-arbiter.sh`
 - **Command:** `stampede arbiter [dir] <subcommand> [args…]`
-- **Purpose:** human wrapper on `lib/arbiter.sh` — `drain`, `promote`, `enqueue`,
-  `pr-body`, enforcing execution against the right target repo.
+- **Purpose:** human wrapper on `lib/arbiter.sh` — `init-ref`, `drain`, `promote`,
+  `enqueue`, `enqueue-and-drain`, `grant-session`, `revoke-session`, `pr-body`,
+  enforcing execution against the right target repo.
 - **Public function:** `stampede_cmd_arbiter`.
 
 ### `lib/cli/stampede-attention.sh`
@@ -622,7 +623,7 @@ arguments. Each wrapper is deliberately thin — policy lives in the module bene
 - **Public function:** `stampede_cmd_attention`.
 
 ### `lib/cli/stampede-autopilot.sh`
-- **Command:** `stampede autopilot [dir] on|off|status`
+- **Command:** `stampede autopilot [dir] on|off|status [--ttl SECONDS]`
 - **Purpose:** compose existing switches into fast local integration — quiet attention,
   deterministic intake, per-pass drains, a TTL'd promote grant; `off` restores.
 - **Public function:** `stampede_cmd_autopilot`.
@@ -640,7 +641,7 @@ arguments. Each wrapper is deliberately thin — policy lives in the module bene
 - **Public function:** `stampede_cmd_headless`.
 
 ### `lib/cli/stampede-init.sh`
-- **Command:** `stampede init [dir] [--force] [--preset name]`
+- **Command:** `stampede init [dir] [--non-interactive] [--preset minimal|standard] [--kinds kind1,kind2] [--force]`
 - **Purpose:** generate a valid project-local `swarm.config.toml` from detected runtimes
   and presets.
 - **Public function:** `stampede_cmd_init`.
@@ -651,7 +652,7 @@ arguments. Each wrapper is deliberately thin — policy lives in the module bene
 - **Public function:** `stampede_cmd_mirror`.
 
 ### `lib/cli/stampede-quota.sh`
-- **Command:** `stampede quota [dir] [--json]`
+- **Command:** `stampede quota`
 - **Purpose:** print provider account headroom across configured backends. One underscore
   helper.
 - **Public function:** `stampede_cmd_quota`.
@@ -662,18 +663,19 @@ arguments. Each wrapper is deliberately thin — policy lives in the module bene
 - **Public function:** `stampede_cmd_setup`.
 
 ### `lib/cli/stampede-status.sh`
-- **Command:** `stampede status --rich [dir] [--json]`
+- **Command:** `stampede status --rich [--json] [--window DAYS] [dir]`
 - **Purpose:** the session trust dashboard — activity, event counters, worker states,
   trust-tax — read from traces. Five underscore helpers.
 - **Public function:** `stampede_cmd_status`.
 
 ### `lib/cli/stampede-version.sh`
-- **Command:** `stampede version [--check]`
-- **Purpose:** print the version, verify VERSION ↔ CHANGELOG ↔ tags alignment (PUB-5).
+- **Command:** `stampede version`
+- **Purpose:** print the semver from `VERSION`, plus `git describe --tags --always
+  --dirty` when the checkout is a git repository. Changelog alignment is `make version-check`.
 - **Public function:** `stampede_cmd_version`.
 
 ### `lib/cli/stampede-worktree.sh`
-- **Command:** `stampede worktree [dir] [--apply] [--force] [--base <ref>]`
+- **Command:** `stampede worktree [dir] [--apply] [--force] [--swarm-only] [--slug <slug>] [--base <ref>]`
 - **Purpose:** audit and safely prune registered worktrees; dispatches to
   `scripts/worktree-sweep.sh`.
 - **Public function:** `stampede_cmd_worktree`.

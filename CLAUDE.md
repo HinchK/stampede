@@ -107,9 +107,9 @@ skipped or unverifiable verdict escalates to the human and must not be reported 
 agent's own claim that tests passed.
 
 **Integration pipeline.** A green verdict is enqueued to `lib/arbiter.sh` (`.herdr-swarm/integration.jsonl`). `drain`
-holds one lock, merges the **gated sha** (not the branch tip) onto `swarm/<slug>/integration` in its own detached
-worktree, runs the suite on the *combined* result, and only then advances the ref with a compare-and-swap
-(`update-ref <ref> <new> <expected-old>`). A plain `update-ref` silently loses concurrent updates; CAS rejects the
+holds one lock and merges the **gated sha** (not the branch tip) onto `swarm/<slug>/integration` in its own detached
+worktree. When `TEST_CMD` is runnable it runs the suite on the *combined* result and advances the ref with a compare-and-swap
+(`update-ref <ref> <new> <expected-old>`) only if that gate passes; with `TEST_CMD` unset, `none`, or `true`, the ref advances with no suite. A plain `update-ref` silently loses concurrent updates; CAS rejects the
 losers loudly. Conflicts are aborted and handed back to the worker — the arbiter never resolves them, never rebases a
 seat branch, and never writes the base branch. `main` moves only by human `promote`: `merge --ff-only` **run inside the
 root worktree**, or a PR. Moving a checked-out branch from outside its worktree leaves that checkout staging a reversal.
@@ -119,8 +119,8 @@ frontmatter parser is line-based, so a YAML list would silently vanish) and refu
 overlap. A lease in `.herdr-swarm/leases.json` is held until the ticket **integrates**, not until its verdict is green —
 releasing at green would let the next worker branch from a base missing that work.
 
-**Libraries land before their callers.** Several libs ship and are unit-tested a milestone before anything calls them
-(`partition.sh` today; `arbiter.sh` until recently). Before assuming a behaviour is live, grep for a caller in
+**Libraries land before their callers.** A library can ship and be unit-tested before anything calls it
+(`lib/partition.sh` is called from `loop-bot-herd.sh` and `lib/cli/stampede-headless.sh`; `lib/arbiter.sh` from `loop-bot-herd.sh`). Before assuming a behaviour is live, grep for a caller in
 `herdr-loop-swarm.sh` / `loop-bot-herd.sh` — a passing suite does not mean the herd uses it.
 
 **Briefs travel as file paths.** `briefs/*.in.md` are templates rendered with project variables into

@@ -12,7 +12,7 @@
 #
 # Usage:
 #   ./lib/gh_sync.sh [--dry-run] [--apply] [--repo OWNER/REPO] [--target-dir DIR]
-#                    [--direction push|pull|both] [--ticket ID_OR_FILE] [--json]
+#                    [--direction push|pull|both] [--ticket ID_OR_FILE] [--json] [--quiet]
 
 set -euo pipefail
 
