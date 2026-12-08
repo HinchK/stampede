@@ -5,7 +5,7 @@
 # Detects:
 #   REPO: Canonical GitHub owner/repo slug (fail-closed, no kultivait default)
 #   TEST_CMD: Project validation test suite command (fail-closed, no "true" fake-green)
-#   ECOSYSTEM: python | rust | node | go | generic
+#   ECOSYSTEM: python | rust | node | go | make | run_all | generic
 #   DOCS_DIR: docs directory path
 #
 # Storage: ${TARGET_DIR}/.herdr-swarm/profile.env

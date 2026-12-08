@@ -155,14 +155,19 @@ A worker saying "tests pass" is not data. The JSONL line is data.
 
 ## 8. Integrate (and the one human-only step)
 
+From `/tmp/demo` (the arbiter uses `$PWD`):
+
 ```bash
-"$HOME/stampede/lib/arbiter.sh" drain      # merges gated shas, re-tests combined result
-"$HOME/stampede/lib/arbiter.sh" promote    # fast-forwards main — asks for --confirm
+"$HOME/stampede/lib/arbiter.sh" init-ref          # once; drain refuses if the ref is missing
+TEST_CMD="make test" "$HOME/stampede/lib/arbiter.sh" drain   # re-tests only when TEST_CMD is set
+"$HOME/stampede/lib/arbiter.sh" promote --confirm # fast-forwards main — refuses without --confirm
 ```
 
 `drain` never resolves conflicts (they bounce back to the worker) and
-never writes your base branch. `promote` is yours: it refuses to run
-without `--confirm`, because the human is the only hand on `main`.
+never writes your base branch. A standalone drain re-runs the suite only
+when `TEST_CMD` is set; unset, the integration ref advances with no gate.
+`promote` is yours: it refuses to run without `--confirm`, because the
+human is the only hand on `main`.
 
 ## 9. Cross-provider review (optional lane)
 
@@ -344,8 +349,8 @@ Before running headless batch mode against a target repository, ensure three ope
 | doctor row `MISSING` | that seat's CLI absent | install per the row's pointer, or disable the seat |
 | launcher aborts before seating | profile fail-closed (no remote / no test runner) | add remote or set `REPO`/`TEST_CMD` in `<target>/.herdr-swarm/profile.env` |
 | `verify` times out | agent still booting | re-run with a bigger timeout: `verify <dir> 60000` |
-| nothing integrates after a GREEN | arbiter is operator-invoked | run `lib/arbiter.sh drain` |
-| `promote` refuses | by design | read the prompt, then `--confirm` if you mean it |
+| nothing integrates after a GREEN | arbiter is operator-invoked | `init-ref` once, then `drain` with `TEST_CMD` set |
+| `promote` refuses | by design | read the refusal, then re-run with `--confirm` |
 | headless worker dies in ~2s (`ProviderModelNotFoundError`) | target repo lacks model pin | set `"model"` in target repo `.opencode/opencode.json` |
 | headless worker fails (`auto-rejecting external_directory`) | sandbox rejects reading root `maps/tickets/` | set `"permission": {"external_directory": "allow"}` in `.opencode/opencode.json` |
 | headless tickets rejected as `stale` tree drift | `.herdr-swarm/` untracked | add `.herdr-swarm/` to target repo `.gitignore` |

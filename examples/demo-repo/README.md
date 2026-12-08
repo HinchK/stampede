@@ -86,16 +86,19 @@ re-verdict at a **new** sha. That loop is the product.
 
 ## 5. Integrate
 
-Green verdicts queue for the arbiter. Run it (it re-tests the *combined*
-result before advancing the integration ref):
+Green verdicts queue for the arbiter. From the demo directory, create the
+integration ref once, then drain. A standalone `lib/arbiter.sh drain`
+re-tests the *combined* result only when `TEST_CMD` is set; with it unset
+the ref advances and no suite runs:
 
 ```bash
-"$STAMPEDE"/lib/arbiter.sh drain
-"$STAMPEDE"/lib/arbiter.sh promote   # asks for explicit confirmation
+"$STAMPEDE"/lib/arbiter.sh init-ref
+TEST_CMD="make test" "$STAMPEDE"/lib/arbiter.sh drain
+"$STAMPEDE"/lib/arbiter.sh promote --confirm
 ```
 
-`promote` fast-forwards `main` — and asks first, because only a human
-moves `main`. Ever.
+`promote --confirm` fast-forwards `main`. Without `--confirm` it refuses,
+because only a human moves `main`. Ever.
 
 ## 6. Tear down
 

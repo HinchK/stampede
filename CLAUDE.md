@@ -18,15 +18,17 @@ not this one.
 # Aggregate entry points (the Suite Gate resolves to `make test` here — #PROFILE-MAKE)
 make check                              # lint + every suite, failure-propagating
 make test                              # all suites under /bin/bash (bash 3.2 is the platform floor)
-make lint                              # shellcheck 0-warning bar + bash -n + py_compile
+make lint                              # production shell: 0 findings; tests: 0 warnings; bash -n + py_compile
 # CI parity (DOG-18): `make check` IS the gate — reach for it first; ci-local only adds the pin-parity signal
 scripts/ci-local.sh [--strict]          # runs make check (rc authoritative) + warns when local shellcheck != CI's pinned SC_VERSION (--strict: exit 1 on unproven parity)
 # Suites — `ls tests/*.sh`. Run one with `/bin/bash tests/test_<name>.sh`.
 
-# Lint gate — tickets treat 0 warnings as the bar
-shellcheck herdr-loop-swarm.sh loop-bot-herd.sh lib/*.sh
-bash -n herdr-loop-swarm.sh              # syntax-only check
-"$(bash lib/pyenv.sh)" -m py_compile lib/telemetry.py   # tomllib-capable interpreter (DOG-1)
+# Lint gate — `make lint` above. Production shell is 0 findings at any severity;
+# tests are 0 warnings (Makefile LINT_SH / LINT_TESTS_SH).
+shellcheck bin/stampede herdr-loop-swarm.sh loop-bot-herd.sh lib/*.sh lib/*/*.sh scripts/*.sh
+shellcheck --severity=warning tests/*.sh tests/helpers/*.sh
+bash -n bin/stampede herdr-loop-swarm.sh loop-bot-herd.sh lib/*.sh lib/*/*.sh scripts/*.sh tests/*.sh tests/helpers/*.sh
+"$(bash lib/pyenv.sh)" -m py_compile lib/telemetry.py lib/setup.py lib/attention.py lib/roles.py lib/tickets.py lib/gate_timeout.py lib/mirror_plan.py tests/lib/fake_herdr.py tests/lib/fake_herdr_app.py
 
 # Launcher (safe, read-only subcommands first)
 ./herdr-loop-swarm.sh status [dir]                 # workspace, seats, profile, recent traces
@@ -57,7 +59,7 @@ bash lib/config.sh dump <slug>     # TOML → shell exports
 bash lib/profile.sh ensure <dir> 0          # fail-closed profile resolution (exits 1 when unresolvable)
 bash lib/profile.sh is-runnable "<test cmd>" # rejects "", none, true
 bash lib/worktree.sh provision <seat> <slug> [base] [dir]   # WORKTREE_ADOPT_BRANCHES=1 to adopt a stale branch
-bash lib/arbiter.sh enqueue <ticket> <seat> <sha> | drain | promote [--pr] | pr-body <file>
+bash lib/arbiter.sh enqueue <ticket> <seat> <sha> | enqueue-and-drain <ticket> <seat> <sha> | drain | promote [--pr] [--confirm] | grant-session [--ttl s] | revoke-session | init-ref [base] | pr-body <file>
 bash lib/partition.sh check <ticket.md> [repo] | lease acquire|release|list|reconcile | suggest <base> <branch> [repo]
 bash lib/gh_sync.sh --dry-run            # ticket ↔ GitHub issue reconciliation (--apply to write)
 python3 lib/telemetry.py log <session> <event> <agent> <ticket> '<json>' --trace-dir <dir>

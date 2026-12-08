@@ -111,8 +111,8 @@ Touch it when integration ordering, the queue's JSONL records, or the promote ga
   `lib/standby.sh`; briefs reference its path via `ARBITER_BIN` (`lib/briefs.sh:87`).
   Tests: `test_arbiter.sh`, `test_async_gate.sh`, `test_autopilot.sh`.
 - **Contract:** sourced for its functions; directly executable —
-  `lib/arbiter.sh record|enqueue|enqueue-and-drain|drain|promote [--pr] [--confirm]|grant-session|revoke-session|init-ref|pr-body [dir]`.
-  15 underscore-prefixed helpers (not surface). The integration gate reads `PROFILE_ENV`
+  `lib/arbiter.sh enqueue <ticket> <seat> <sha> | enqueue-and-drain <ticket> <seat> <sha> | drain | promote [--pr] [--confirm] | grant-session [--ttl s] | revoke-session | init-ref [base] | pr-body <file>`.
+  16 underscore-prefixed helpers (not surface). The integration gate reads `PROFILE_ENV`
   (default `<REPO_DIR>/.herdr-swarm/profile.env`), so it sees the same toolchain variables
   as the worker gate (GATE-HERM-2).
 - **Public functions:**
@@ -126,7 +126,7 @@ Touch it when integration ordering, the queue's JSONL records, or the promote ga
   - `arbiter_pr_body` — render the PR body file from queue history.
   - `arbiter_grant_session` / `arbiter_revoke_session` — time-boxed promote grant and its revocation.
   - `arbiter_promote` — push integration to base (human gate; `--pr` opens a PR).
-  - `arbiter_init_ref` — create/repair the integration ref at base.
+  - `arbiter_init_ref` — create the integration ref at the base commit; refuses if the ref already exists.
 
 ### `lib/worktree.sh`
 
@@ -149,7 +149,7 @@ removal. Touch it when seat isolation or teardown safety changes.
     auto-commit the complete final state (`add -A`), write `AUDIT.txt`. Prints the salvage
     directory and the salvage commit sha. rc 1 keeps the worktree. Renaming the branch is
     the caller's policy: the sweep renames into `salvage/`, teardown keeps the name.
-  - `worktree_prune` — unlock, checkpoint (`add -u`, never `-A`), salvage untracked, remove; branch always survives.
+  - `worktree_prune` — unlock, run `worktree_salvage` (`add -A` of the complete final state), mark `<branch>-checkpoint-<ts>` when that commit exists, then remove; the seat branch always survives. `force` is accepted and no longer skips salvage.
   - `worktree_reconcile` — report and clean prunable metadata for vanished directories.
 
 ### `lib/partition.sh`
@@ -162,7 +162,7 @@ leases, or owns semantics change.
 - **Consumers:** `loop-bot-herd.sh` (dispatch guard, release pass), `lib/headless.sh`.
   Tests: `test_partition.sh`, `test_setup.sh`, `test_standby.sh`.
 - **Contract:** sourced; directly executable — `lib/partition.sh check | can-dispatch |
-  lease acquire|release|list|reconcile | suggest | drift-check | overlaps …`. Ten
+  lease acquire|release|list|reconcile | suggest | drift-check | overlaps …`. Nine
   underscore helpers (not surface).
 - **Public functions:**
   - `owns_normalize` / `owns_parse_line` / `owns_parse_ticket` — parse and normalize owns entries.
@@ -384,8 +384,9 @@ interpreter floors change.
 
 ### `lib/preflight.sh`
 
-The 9-point dependency matrix run before launch: herdr, python3, timeout(1), git, gh,
-provider runtimes, target-repo sanity. It also holds startup hygiene (HYG-1), the clearances
+The 9-point dependency matrix run before launch: herdr daemon, jq, git, python3 with
+tomllib, timeout(1), gh auth, provider runtimes (advisory), and whether the directory is a
+git work tree (advisory). It also holds startup hygiene (HYG-1), the clearances
 the launcher applies once those checks pass. Touch it when dependencies, remedies, or what a
 boot clears change.
 

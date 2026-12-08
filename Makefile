@@ -55,5 +55,5 @@ lint:
 	printf 'Lint clean (%d shell files: %d strict, %d warnings-bar)\n' \
 	  "$$(($(words $(LINT_SH)) + $(words $(LINT_TESTS_SH))))" "$(words $(LINT_SH))" "$(words $(LINT_TESTS_SH))"
 
-# Everything CI (or a worker's Suite Gate) should run before a verdict.
+# CI's aggregate gate (lint + every suite). The Suite Gate runs `make test`.
 check: lint test

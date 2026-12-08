@@ -56,11 +56,10 @@ authenticated to actually run a swarm, not to contribute a change.
 make check
 ```
 
-That is the gate. It is `make lint` followed by `make test`, failures propagate,
-and it is the same command the supervisor's Suite Gate runs against your commit
-before any verdict is recorded (`Makefile`; `lib/profile.sh` resolves `TEST_CMD`
-to `make test` for this repo). Run it before you open a pull request — a green
-local gate and a green verdict are the same event.
+That is the contributor and CI gate. It is `make lint` followed by `make test`,
+and failures propagate. The supervisor's Suite Gate is separate: it runs the
+profile's `TEST_CMD`, which `lib/profile.sh` resolves to `make test` for this
+repo. Run `make check` before you open a pull request.
 
 Two halves, if you need to narrow down a failure:
 
@@ -69,8 +68,11 @@ make lint    # shellcheck + bash -n + py_compile
 make test    # every suite under tests/
 ```
 
-**0 shellcheck warnings is the bar.** Not "no errors" — zero warnings, across
-`herdr-loop-swarm.sh`, `loop-bot-herd.sh` and every `lib/*.sh`. If a warning is
+**0 shellcheck warnings is the bar.** Not "no errors" — zero warnings.
+`make lint` is that gate: production shell (`bin/stampede`,
+`herdr-loop-swarm.sh`, `loop-bot-herd.sh`, `lib/*.sh`, `lib/*/*.sh`,
+`scripts/*.sh`) is held to zero findings at any severity, and test shell
+(`tests/*.sh`, `tests/helpers/*.sh`) to zero warnings. If a warning is
 genuinely wrong for the case at hand, silence it with a narrowly scoped
 `# shellcheck disable=SCxxxx` directive and a comment saying why, rather than
 widening the bar.
