@@ -74,7 +74,7 @@ REVIEW DONE #<ticket> <sha>
 ```
 
 Deliver it like any seat does:
-`herdr agent prompt {{LOOPER_NAME}} "REVIEW DONE #<ticket> <sha> — <one-line verdict>" && sleep 1 && herdr agent send-keys {{LOOPER_NAME}} enter`
+`herdr agent prompt {{LOOPER_NAME}} "REVIEW DONE #<ticket> <sha> — <one-line verdict>"`
 
 ### Review loop mode (`[reviewer] loop = true`)
 
@@ -102,7 +102,7 @@ REVIEW VERDICT #<ticket> <sha> <PASS|BLOCK>
    is not a verdict — concerns with no block is `PASS` with notes in the
    file.
 
-3. Deliver it: `herdr agent prompt {{LOOPER_NAME}} "REVIEW VERDICT #<ticket> <sha> <PASS|BLOCK>" && sleep 1 && herdr agent send-keys {{LOOPER_NAME}} enter`
+3. Deliver it: `herdr agent prompt {{LOOPER_NAME}} "REVIEW VERDICT #<ticket> <sha> <PASS|BLOCK>"`
 
 In both modes the anchor format is exact — one line, that shape, no
 prose glued to it. Something downstream parses it.

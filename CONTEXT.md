@@ -109,7 +109,7 @@ The one command that copies a `herdr` workspace's layout into Herdr.app as idle 
                                   ▼
 ┌──────────────────┐    ┌────────────────────┐    ┌──────────────────────┐
 │  Preflight Gate  ├───>│  Dynamic Seating   ├───>│ Nonce Brief Delivery │
-│ (9-Point Matrix) │    │ (Slug Namespacing) │    │  (<200b Pointer)     │
+│(Preflight Matrix)│    │ (Slug Namespacing) │    │  (<200b Pointer)     │
 └──────────────────┘    └─────────┬──────────┘    └──────────────────────┘
                                   │
                                   ▼

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 #
 # herdr-loop-swarm: Next-Generation Multi-Agent Swarm Orchestrator
-# Coordinates AGY (Gemini), Claude Code, OpenCode (GLM-5.3), and Kultivait Local Proxy
-# Location: ~/Fun/stampede/herdr-loop-swarm.sh
+# Coordinates AGY (Gemini), Claude Code, and OpenCode (GLM-5.3).
+# An optional routing proxy is [proxy] in swarm.config.toml (off by default).
 
 set -euo pipefail
 
@@ -102,7 +102,7 @@ while [[ $# -gt 0 ]]; do
       cat <<EOF
 Usage: $(basename "$0") [up [dir]] [OPTIONS] | [dir] [OPTIONS] | status [dir] | verify [dir] [ms] | down [dir] [FLAGS]
 
-Autonomous Multi-Agent Orchestration Swarm (Herdr + AGY + Claude Code + OpenCode + Kultivait)
+Autonomous Multi-Agent Orchestration Swarm (Herdr + AGY + Claude Code + OpenCode)
 
 Subcommands:
   up (default)            Launch or re-attach the swarm for the current repo
@@ -203,7 +203,7 @@ write_env() {
 
 _clear
 printf '\n%s%s  ⚡ Herdr Loop Swarm — Autonomous Multi-Agent Orchestrator%s\n' "$BOLD" "$CYAN" "$RESET"
-printf '%s  AGY (Gemini) · Claude Code · OpenCode (GLM-5.3) · Kultivait Local Proxy%s\n\n' "$DIM" "$RESET"
+printf '%s  AGY (Gemini) · Claude Code · OpenCode (GLM-5.3)%s\n\n' "$DIM" "$RESET"
 
 # ──────────────────────────────────────────────────────────────────────────
 # Preflight: dependency and daemon verification (lib/preflight.sh)

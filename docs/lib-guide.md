@@ -564,7 +564,7 @@ their delivery protocol change.
 - **Public functions:**
   - `substitute_template` — argv-safe template substitution (values never become Python source).
   - `render_all_briefs` — render the full set for a target dir + slug.
-  - `deliver_brief_nonce` — prompt a seat with the brief path until it acknowledges the nonce.
+  - `deliver_brief_nonce` — one `herdr agent prompt` with the brief path (`--wait` when that flag exists). No Enter follow-up; failures return 1.
 
 ### `lib/telemetry.py`
 
