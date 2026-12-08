@@ -80,9 +80,12 @@ travel as `sys.argv`, never interpolated into Python source. Adding or removing 
 never hardcode a seat name in shell.
 
 **Profile is fail-closed.** `lib/profile.sh` detects `REPO`, `TEST_CMD`, `ECOSYSTEM`, `DOCS_DIR` from the target repo
-and caches them in `<target>/.herdr-swarm/profile.env`. With no GitHub remote or no detectable test runner it returns
-non-zero and the launcher aborts *before* any workspace mutation. `test_cmd_is_runnable` rejects `""`, `none` and
-`true`: a synthetic gate would green-light everything, which is the failure mode the whole design exists to prevent.
+and caches them in `<target>/.herdr-swarm/profile.env`. The launcher calls `ensure_profile` with the interactive flag
+on. On a terminal, a missing GitHub remote prompts for `owner/repo` or local-only (`REPO=""` and `REPO_LOCAL_ONLY=1`),
+and a missing suite prompts for a command. A stored `REPO="none"` is rejected, and `test_cmd_is_runnable` rejects
+`""`, `none` and `true`. Off a terminal, or when those facts stay unresolved, it returns non-zero and the launcher
+aborts *before* any workspace mutation. A synthetic gate would green-light everything, which is the failure mode the
+whole design exists to prevent.
 
 **Seating order matters.** `herdr agent start` has **no `--cwd`**; an agent inherits the cwd of the pane it starts in,
 and a pane's cwd is fixed at `herdr pane split --cwd`. So for an isolated seat the order is
