@@ -163,6 +163,19 @@ TEST_CMD="" arbiter_drain 2>/dev/null
 ck 215 integrated "ungated integration completes (no TEST_CMD)"
 check "#215 ungated row: host/pid present, gate_log_sha256 absent (never fabricated)" \
   'jq -e -s --arg t 215 "[.[] | select((.ticket|tostring) == \$t and .suite == \"green\")] | .[0] | (.host | type == \"string\" and length > 0) and (.pid | type == \"number\") and (.gate_log_sha256 == null)" "$SV" >/dev/null'
+# ── 2e. SESSION-1: every ledger row carries the telemetry session_id ───────
+# `army score` joins trace, verdicts and queue on one session id; rows that
+# omit it can never be session-scored.
+SESS_WANT=$(cat "$REPO/.herdr-swarm/telemetry-session")
+check "telemetry session id was minted for the arbiter state dir" \
+  '[[ "$SESS_WANT" == swarm-* ]]'
+check "#201 verdict row carries the telemetry session_id" \
+  '[[ $(jq -r -s --arg t 201 "[.[] | select((.ticket|tostring) == \$t and .suite == \"green\")] | .[0].session_id // \"none\"" "$SV") == "$SESS_WANT" ]]'
+check "#215 ungated verdict row carries the session_id too" \
+  '[[ $(jq -r -s --arg t 215 "[.[] | select((.ticket|tostring) == \$t and .suite == \"green\")] | .[0].session_id // \"none\"" "$SV") == "$SESS_WANT" ]]'
+check "every integration.jsonl row carries the session_id" \
+  'jq -e -s --arg s "$SESS_WANT" "length > 0 and all(.[]; .session_id == \$s)" "$Q" >/dev/null'
+
 # legacy rows without the fields keep parsing (HASH-1 backward compat)
 printf '{"ts": 1, "ticket": "LEG-1", "sha": "deadbeef", "seat": "s-old", "suite": "green", "exit_code": 0}\n' >> "$SV"
 check "legacy row without evidence fields reads clean via // empty" \

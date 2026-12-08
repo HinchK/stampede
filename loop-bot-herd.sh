@@ -54,6 +54,8 @@ source "$SCRIPT_DIR/lib/common.sh"
 _verdict_evidence() { # [GATE_LOG] → JSON fragment for the row tail
   local frag="" d
   frag="\"host\": \"$(evidence_host)\", \"pid\": $$"
+  # SESSION-1: bind the row to the telemetry session so `army score` can join it.
+  [[ -z "${SESSION_ID:-}" ]] || frag+=", \"session_id\": \"${SESSION_ID}\""
   if [[ -n "${1:-}" ]]; then
     d=$(evidence_sha256 "$1") || d=""
     [[ -n "$d" ]] && frag+=", \"gate_log_sha256\": \"$d\""
@@ -925,6 +927,21 @@ _ticket_reopened() { # TICKET → rc 0 = a re-verdict is expected
     "${STATE_DIR}/integration.jsonl" >/dev/null 2>&1
 }
 
+# DRIFT-DEDUP-1: the harvest re-reads every pane each poll, so a drift verdict
+# (stale / unresolvable) whose anchor line stays visible would append a fresh
+# row and a fresh worker nudge on every pass. Drift is recorded once per
+# (ticket, sha, kind): rc 0 = this kind is already the latest record for that
+# commit. A cleaned-up re-verdict still gates, because the drift check above
+# re-runs and passes. Headless batches count each drift as a verdict attempt
+# (max_verdict_attempts), so they keep their one-row-per-attempt semantics.
+_drift_already_recorded() { # TICKET SHA KIND
+  _headless_active && return 1
+  [[ -f "$SESSION_LOG" ]] || return 1
+  jq -e -s --arg t "$1" --arg s "$2" --arg k "$3" \
+    '[.[] | select((.ticket | tostring) == $t and .sha == $s)] | last | .suite == $k' \
+    "$SESSION_LOG" > /dev/null 2>&1
+}
+
 harvest_verdicts() {
   local seat out
   # Next-pass eviction (HEADLESS-5 hazard 2): pidfiles of workers that died
@@ -991,6 +1008,7 @@ harvest_verdicts() {
       # Gate target resolution (ledger v2): isolated seats gate in their own
       # worktree; a missing/mismatched one is unresolvable, never root-gated.
       if ! resolve_seat_gate "$seat"; then
+        _drift_already_recorded "$ticket" "$sha" unresolvable && continue
         warn "verdict for #$ticket @ ${sha}: seat '$seat' gate unresolvable (isolated worktree missing or wrong branch) — NOT gated"
         echo "{\"ts\": $ts, \"ticket\": \"$ticket\", \"sha\": \"$sha\", \"seat\": \"$seat\", \"suite\": \"unresolvable\", \"verdict\": $(jq -Rn --arg v "$verdict_line" '$v' ), $(_verdict_evidence)}" >> "$SESSION_LOG"
         looper_notice "LOOP-BOT: verdict for #$ticket @ ${sha} from $seat could not be resolved to a gate directory (worktree missing or on the wrong branch). Do NOT retire the ticket — human evaluation required."
@@ -1001,6 +1019,7 @@ harvest_verdicts() {
       local gate_log="${gate_log_dir}/${seat}-${sha}.log"
       # Pre-condition drift: the tree must be exactly the verdict's commit.
       if ! gate_tree_matches "$GATE_DIR" "$sha"; then
+        _drift_already_recorded "$ticket" "$sha" stale && continue
         warn "verdict for #$ticket @ ${sha}: gate tree is STALE (HEAD moved or dirty/untracked files) — not gating"
         echo "{\"ts\": $ts, \"ticket\": \"$ticket\", \"sha\": \"$sha\", \"seat\": \"$seat\", \"suite\": \"stale\", \"verdict\": $(jq -Rn --arg v "$verdict_line" '$v' ), $(_verdict_evidence)}" >> "$SESSION_LOG"
         if _headless_ceiling_breached "$ticket"; then
@@ -1210,6 +1229,16 @@ _sup_telemetry() { # EVENT AGENT TICKET SUMMARY — best-effort Ops stream event
     --trace-dir "${STATE_DIR}/traces" >/dev/null 2>&1 || true
 }
 
+# SESSION-1: measured prompt size per dispatch, for `army score`'s prompt_bytes
+# proxy. Bytes, not characters: the PTY buffer limit this guards is in bytes.
+_sup_prompt_bytes() { # AGENT TICKET PROMPT — best-effort Ops stream event
+  local n
+  n=$(printf '%s' "$3" | LC_ALL=C wc -c | tr -d ' ')
+  "$PYTHON_BIN" "$SCRIPT_DIR/lib/telemetry.py" log "$SESSION_ID" dispatch.prompt "$1" "$2" \
+    "$(jq -cn --argjson n "$n" '{summary: ("dispatch prompt " + ($n | tostring) + " bytes"), prompt_bytes: $n}')" \
+    --trace-dir "${STATE_DIR}/traces" >/dev/null 2>&1 || true
+}
+
 # _dispatch_resolve_ticket BRIEF_FILE [TICKET] → ticket file on stdout
 # rc 0 = resolved; rc 1 = no ticket identity. An explicitly named ticket that
 # resolves to no file is reported and failed (fail-closed at the caller).
@@ -1330,7 +1359,14 @@ cmd_dispatch() { # dispatch WORKER BRIEF_FILE [TICKET]
   fi
   nonce=$(date +%s)-$RANDOM
   out="$CHANNEL_DIR/${worker}-${nonce}.md"
-  herdr agent prompt "$worker" "BRIEF (file): $brief — read it with your file tools and execute. REPLY CHANNEL: write your complete response to $out and reply with only the path." >/dev/null
+  local prompt="BRIEF (file): $brief — read it with your file tools and execute. REPLY CHANNEL: write your complete response to $out and reply with only the path."
+  herdr agent prompt "$worker" "$prompt" >/dev/null
+  local tname="$ticket" tf=""
+  if [[ -z "$tname" ]] && tf=$(_dispatch_resolve_ticket "$brief" 2>/dev/null); then
+    tname=$(sed -nE 's/^id:[[:space:]]*(.+)$/\1/p' "$tf" | head -n1 | tr -d '"')
+    [[ -n "$tname" ]] || tname=$(basename "$tf" .md)
+  fi
+  _sup_prompt_bytes "$worker" "${tname:--}" "$prompt"
   ok "dispatched $worker ← $(basename "$brief") ; channel: $out"
   note "poll: while [ ! -s $out ]; do sleep 5; done"
 }
