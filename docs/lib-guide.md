@@ -160,18 +160,20 @@ state) before removal. Touch it when seat isolation or teardown safety changes.
 
 ### `lib/partition.sh`
 
-Keeps concurrent seats off each other's files: `owns:` frontmatter parsing and overlap
-checks, the lease layer that makes dispatch exclusive, post-GREEN drift checking, and the
-`suggest` helper that drafts an `owns:` line from a diff. Touch it when dispatch blocking,
-leases, or owns semantics change.
+Keeps concurrent seats off each other's files: overlap checks on `owns:` lines, the
+lease layer that makes dispatch exclusive, post-GREEN drift checking, and the
+`suggest` helper that drafts an `owns:` line from a diff. Ticket frontmatter is read by
+`lib/tickets.py` (ELIG-1); this file keeps the overlap maths and the leases. Touch it when
+dispatch blocking, leases, or owns semantics change.
 
-- **Consumers:** `loop-bot-herd.sh` (dispatch guard, release pass), `lib/headless.sh`.
+- **Consumers:** `loop-bot-herd.sh` (dispatch guard, release pass), `lib/cli/stampede-headless.sh`
+  (`partition_check`, `lease_acquire`, `lease_release`).
   Tests: `test_partition.sh`, `test_setup.sh`, `test_standby.sh`.
 - **Contract:** sourced; directly executable — `lib/partition.sh check | can-dispatch |
   lease acquire|release|list|reconcile | suggest | drift-check | overlaps …`. Nine
   underscore helpers (not surface).
 - **Public functions:**
-  - `owns_normalize` / `owns_parse_line` / `owns_parse_ticket` — parse and normalize owns entries.
+  - `owns_normalize` / `owns_parse_line` — normalize one owns entry, and parse a comma-separated owns line. Ticket files are read by `lib/tickets.py record`.
   - `owns_entry_overlaps` / `owns_overlaps` — path-overlap predicates (entries and whole lines).
   - `partition_check` — block a candidate ticket against live leases and active ticket `owns:` claims.
   - `ticket_blockers_open` — shell shim: `blocked_by:` / `depends_on:` ids whose category is not terminal. Headless asks `lib/tickets.py eligible`, which also keeps a terminal blocker open (other than `superseded`) while the integration ledger's last row for it is neither `integrated` nor `promoted`.

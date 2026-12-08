@@ -22,84 +22,45 @@ Completed worktree branches are independently verified via the Suite Gate within
 
 ```mermaid
 flowchart TD
-    Human["👤 Human Driver\n(PR Review & Push Approval)"] --> Looper["🔄 looper (AGY)\nMaster Orchestrator / Arbiter"]
-    Looper --> PM["🎩 pm (Claude Code)\nStrategic Overseer / Partitioning"]
-    
-    subgraph RootWorkspace ["Root Workspace (CWD: $PWD / Base Branch: main)"]
+    Human["👤 Human Driver\n(promote --confirm or promote --pr)"] --> Looper["🔄 looper (AGY)\nBounded orchestrator"]
+
+    subgraph RootWorkspace ["Root checkout (CWD: $PWD / base branch)"]
         Looper
-        PM
         Telemetry["📊 telemetry-stream (lib/telemetry.py)\nLive Ops Event Stream"]
     end
-    
+
     subgraph Worktrees ["Isolated Git Worktrees (.herdr-swarm/worktrees/)"]
-        subgraph WT1 ["Worktree 1 (.herdr-swarm/worktrees/arch)"]
-            Arch["📐 arch-kultivait (OpenCode)\nBranch: swarm/kultivait/arch"]
+        subgraph WT0 ["Worktree (.herdr-swarm/worktrees/pm)"]
+            PM["🎩 pm\nBranch: swarm/kultivait/pm"]
         end
-        
-        subgraph WT2 ["Worktree 2 (.herdr-swarm/worktrees/docs)"]
-            Docs["📝 docs-kultivait (AGY Flash)\nBranch: swarm/kultivait/docs"]
+        subgraph WT1 ["Worktree (.herdr-swarm/worktrees/arch_1)"]
+            Arch["📐 arch-1-kultivait (OpenCode)\nBranch: swarm/kultivait/arch_1"]
         end
-        
-        subgraph WT3 ["Worktree 3 (.herdr-swarm/worktrees/worker-1)"]
-            W1["⚡ worker-1 (OpenCode)\nBranch: swarm/kultivait/w1"]
+        subgraph WT2 ["Worktree (.herdr-swarm/worktrees/docs)"]
+            Docs["📝 docs-kultivait (AGY)\nBranch: swarm/kultivait/docs"]
         end
     end
-    
-    Looper -.->|Dispatch Task #101| Arch
-    Looper -.->|Dispatch Task #102| Docs
-    Looper -.->|Dispatch Task #103| W1
-    
-    Arch -->|ARCH DONE #101 <sha>| Sup["🔍 Supervisor (loop-bot-herd.sh)\nSuite Gate in Worktree 1"]
-    Docs -->|DOCS DONE #102 <sha>| Sup
-    W1 -->|WORKER DONE #103 <sha>| Sup
-    
-    Sup -->|Green Verdict| Arbiter["⚖️ Arbiter Merge / PR Engine"]
-    Arbiter -->|Synthesize Single PR / Fast-Forward| Human
+
+    Looper -.->|Dispatch ticket| Arch
+    Looper -.->|Dispatch ticket| Docs
+
+    Arch -->|ARCH DONE #ticket sha| Sup["🔍 Supervisor (loop-bot-herd.sh)\nSuite gate in the seat worktree"]
+    Docs -->|ARCH DONE #ticket sha| Sup
+
+    Sup -->|Green verdict enqueued| Arbiter["⚖️ lib/arbiter.sh\nCAS onto swarm/kultivait/integration"]
+    Arbiter -->|Human promote| Human
 ```
 
 ### Topology Principles:
-1. **Root Anchors**: The orchestrator (`looper`), strategic supervisor (`pm`), and telemetry ops pane remain in `$PWD` on the primary baseline branch (`main`).
-2. **Worker Isolation**: Every autonomous coding or documentation agent receives an isolated working directory under `.herdr-swarm/worktrees/<seat>` mapped to an isolated Git branch (`swarm/<slug>/<seat>`).
+1. **Root Anchors**: The bounded looper and the agentless worklog, troubleshooting, and handoff panes stay in `$PWD` on the base branch. A new `stampede setup` sets `worktree = true` on every other role (`pm`, `gh`, `docs`, architect, `helper`).
+2. **Worker Isolation**: Each isolated seat gets a directory under `.herdr-swarm/worktrees/<seat>` on branch `swarm/<slug>/<seat>`, where `<seat>` is the seat key (`arch_1`, `pm`, …).
 3. **Common Object Store**: All worktrees share the primary `.git/` object database. No full clones or duplicate histories are created.
 
 ---
 
 ## 3. Worktree Provisioning and Seating Protocol
 
-Worktrees are managed programmatically by `lib/worktree.sh` during the swarm seating lifecycle:
-
-```bash
-# Provisioning workflow per isolated seat
-provision_worker_worktree() {
-  local target_dir="$1"
-  local slug="$2"
-  local seat="$3"
-  local base_branch="$4"
-
-  local wt_dir="${target_dir}/.herdr-swarm/worktrees/${seat}"
-  local branch="swarm/${slug}/${seat}"
-
-  mkdir -p "$(dirname "$wt_dir")"
-
-  # Create branch and attach worktree if absent
-  if git -C "$target_dir" show-ref --verify --quiet "refs/heads/${branch}"; then
-    git -C "$target_dir" worktree add -q "$wt_dir" "$branch"
-  else
-    git -C "$target_dir" worktree add -q -b "$branch" "$wt_dir" "$base_branch"
-  fi
-
-  # Symlink or bootstrap local dependencies if required by ecosystem
-  bootstrap_worktree_dependencies "$target_dir" "$wt_dir"
-
-  printf '%s\n' "$wt_dir"
-}
-```
-
-### Ecosystem Dependency Bootstrapping
-Certain language toolchains expect local cache directories or virtualenvs:
-- **Node.js**: Symlink `node_modules` from root (`ln -s "$target_dir/node_modules" "$wt_dir/node_modules"`) if package manifests match, or leverage `pnpm` store.
-- **Python**: Configure virtual environment path inheritance via `VIRTUAL_ENV="$target_dir/.venv"`.
-- **Rust / Go**: Native compiler caches (`CARGO_TARGET_DIR`, `GOCACHE`) are shared globally and require no in-tree duplication.
+Worktrees are managed by `lib/worktree.sh` `worktree_provision SEAT SLUG [BASE_REF] [TARGET_DIR]` during seating. It creates `.herdr-swarm/worktrees/<seat>` on `swarm/<slug>/<seat>`, locks it (`git worktree lock --reason "seated: <seat>"`), and prints the path and the branch. An existing branch that still has commits not on the base is refused unless `WORKTREE_ADOPT_BRANCHES=1`. Provision does not symlink `node_modules`, set `VIRTUAL_ENV`, or copy compiler caches.
 
 ---
 
@@ -108,20 +69,20 @@ Certain language toolchains expect local cache directories or virtualenvs:
 Parallel agents must never attempt to modify the same file concurrently. The Phase 2 swarm introduces **File Ownership Partitioning**:
 
 ### A. Partition Contract
-Tasks dispatched to parallel workers must explicitly specify file ownership boundaries:
+A ticket declares ownership in its frontmatter as one comma-separated line. A YAML list is rejected.
+
 ```
-# Format: <ticket_id> | <tier> | <owns (space-separated paths)> | <task_prompt>
-T-101 | code | src/core/engine.py tests/test_engine.py | Implement event dispatcher
-T-102 | docs | docs/adr/ docs/spec.md                  | Author architectural documentation
-T-103 | code | src/api/routes.py tests/test_routes.py   | Add health check endpoint
+owns: src/core/engine.py, tests/test_engine.py
 ```
 
+A ticket with no `owns:` line takes an exclusive whole-repo lease.
+
 ### B. Partition Invariant Check
-Prior to launching parallel worktrees, `lib/worktree.sh` runs `partition_check`:
-- Iterates over all active tasks.
-- Verifies that the intersection of owned paths across any two tasks is empty:
-  $$\text{owns}(T_i) \cap \text{owns}(T_j) = \emptyset \quad \forall i \neq j$$
-- If a path collision is detected, the launcher halts and warns the operator to decompose the tasks into sequential milestones.
+Before dispatch, `loop-bot-herd.sh` and `stampede headless` run `partition_check` from `lib/partition.sh`. Frontmatter is read by `lib/tickets.py record`; this check does the overlap maths:
+- The candidate's `owns:` line is compared with active claims and live leases in `.herdr-swarm/leases.json`.
+- A path collision returns blocked (`rc 1`) and that dispatch does not proceed.
+- No `owns:` line returns exclusive-clear (`rc 2`): the ticket runs alone.
+- Worktree provisioning does not run this check. Seats are created at launch; partition runs when a ticket is handed to a worker.
 
 ---
 
@@ -131,9 +92,8 @@ To preserve idempotent lifecycle management, `.herdr-swarm/seats.json` (introduc
 
 ```json
 {
+  "version": 2,
   "workspace_id": "wM",
-  "base_branch": "main",
-  "created_at": 1726728000,
   "seats": [
     {
       "name": "looper-kultivait",
@@ -141,31 +101,23 @@ To preserve idempotent lifecycle management, `.herdr-swarm/seats.json` (introduc
       "pane": "wM:p1",
       "worktree_dir": "/path/to/target-repo",
       "branch": "main",
-      "isolated": false
+      "isolated": false,
+      "agentless": false
     },
     {
-      "name": "arch-kultivait",
+      "name": "arch-1-kultivait",
       "kind": "opencode",
       "pane": "wM:p2",
-      "worktree_dir": "/path/to/target-repo/.herdr-swarm/worktrees/arch-kultivait",
-      "branch": "swarm/kultivait/arch",
+      "worktree_dir": "/path/to/target-repo/.herdr-swarm/worktrees/arch_1",
+      "branch": "swarm/kultivait/arch_1",
       "isolated": true,
-      "task_id": "T-101",
-      "status": "running"
-    },
-    {
-      "name": "worker-docs-kultivait",
-      "kind": "agy",
-      "pane": "wM:p4",
-      "worktree_dir": "/path/to/target-repo/.herdr-swarm/worktrees/worker-docs-kultivait",
-      "branch": "swarm/kultivait/docs",
-      "isolated": true,
-      "task_id": "T-102",
-      "status": "running"
+      "agentless": false
     }
   ]
 }
 ```
+
+The launcher writes `version`, `workspace_id`, and those seat fields. It does not store `base_branch`, `created_at`, `task_id`, or `status` in this file.
 
 ---
 
@@ -175,40 +127,38 @@ The supervisor daemon ([`loop-bot-herd.sh`](../loop-bot-herd.sh)) evaluates each
 
 1. **Detection**: Worker emits `ARCH DONE #<ticket> <sha>`.
 2. **Context Resolution**: The supervisor checks `seats.json` to find the worker's `worktree_dir`.
-3. **Suite Gate Execution**:
-   ```bash
-   (cd "$worktree_dir" && eval "$TEST_CMD")
-   ```
+3. **Suite Gate Execution**: `lib/common.sh` `gate_exec` runs `TEST_CMD` in that worktree under an allowlist (`PATH`, `HOME`, `CI=true`, the gate's `TMPDIR`, and names listed in the profile's `TOOLCHAIN_VARS`).
 4. **Verification Criteria**:
-   - Exit code must be `0`.
-   - Test count must be non-zero (rejecting false-green passes).
-   - Commit SHA must match the worker's declared SHA.
-5. **Logging**: The verdict is recorded in `.herdr-swarm/session-verdicts.jsonl` with worktree attribution.
+   - Before the suite, and again after it, `HEAD` must be the declared SHA and the tree must be pristine. Untracked files count as drift (`stale` before the run, `invalidated` if the tree moves during it).
+   - The suite exit code must be `0`. A non-zero exit is `RED`. There is no separate test-count check.
+5. **Logging**: The verdict is recorded in `.herdr-swarm/session-verdicts.jsonl`. The line names the seat, the sha, and the suite result (`green`, `RED`, `stale`, `invalidated`).
 
 ---
 
 ## 7. Arbiter Integration and Branch Promotion Protocol
 
-Once a worker's task is verified green, its branch must be promoted into the base branch.
+A green verdict enqueues the gated sha. `arbiter_drain` merges that sha — not the seat-branch tip — onto `refs/heads/swarm/<slug>/integration` in a detached worktree, runs the suite on the combined tree when `TEST_CMD` is runnable, and advances the ref only with compare-and-swap (`update-ref <ref> <new> <expected-old>`). The base branch is not written here.
 
 ```
-[Worker Branch: swarm/slug/seat]
-             │
-             ▼  (Suite Gate: GREEN)
-[Arbiter Review: Diff & Conflict Detection]
-             │
-      ┌──────┴──────┐
-      │             │
-(Clean FF / PR)  (Conflict Detected)
-      │             │
-      ▼             ▼
-[Promote to main]  [Rebase or Dispatch Fix Task]
+[Gated sha]
+      │
+      ▼  enqueue, then drain
+[Merge sha onto swarm/<slug>/integration and gate the combined tree]
+      │
+      ┌──────┴──────────┐
+      │                 │
+(Gate passes, CAS)  (Conflict or RED)
+      │                 │
+      ▼                 ▼
+[Integration ref    [That record is resolved;
+ advances]           the ref stays. A conflict
+                     goes back to the worker]
 ```
 
 ### Arbiter Rules:
-1. **Clean Integration**: If `git merge-base --is-ancestor main swarm/<slug>/<seat>` holds, fast-forward merge or squash into `main`.
-2. **Pull Request Workflow**: When targeting shared or remote repositories, the arbiter creates a GitHub Pull Request via `gh pr create --head "swarm/<slug>/<seat>" --base "$BASE_BRANCH"`.
-3. **No Autonomous Push Invariant**: Pushing the base branch or merged PR to remote origins requires explicit human driver confirmation.
+1. **Integration ref**: drain does not fast-forward or squash the seat branch into the base branch, and it does not rebase. A conflict is aborted and recorded. When `TEST_CMD` is unset, `none`, or `true`, the ref advances with no suite.
+2. **Pull request**: `promote --pr` pushes `swarm/<slug>/integration` and runs `gh pr create --base "$BASE_BRANCH" --head "swarm/<slug>/integration"`.
+3. **Base branch**: `promote --confirm`, `PROMOTE_CONFIRM=1`, or a valid session grant fast-forwards the integration ref into the base branch inside the root checkout (`merge --ff-only`). The grant does not push the base branch. Pushing the base branch or tags stays a separate human act.
 
 ---
 
@@ -217,14 +167,10 @@ Once a worker's task is verified green, its branch must be promoted into the bas
 Teardown must be cleanly separated between disposable worktrees and permanent Git history:
 
 1. **Pane Retirement**: Herdr closes the worker's pane.
-2. **Worktree Removal**:
-   ```bash
-   git -C "$TARGET_DIR" worktree remove --force "$worktree_dir" 2>/dev/null || true
-   git -C "$TARGET_DIR" worktree prune 2>/dev/null || true
-   ```
+2. **Worktree Removal**: `worktree_prune` unlocks the seat worktree, runs `worktree_salvage` (reason `prune at down`), and only then `git worktree remove --force`. Salvage refuses while git-ignored files are present and leaves that worktree in place. When the salvage commit exists, it is also marked with `swarm/<slug>/<seat>-checkpoint-<timestamp>`.
 3. **Branch Preservation**:
-   - The local Git branch `swarm/<slug>/<seat>` is **retained**.
-   - If a worker completed useful commits that were not yet integrated, the commits remain safely referenced by the branch ref in the local Git repository.
+   - The seat branch `swarm/<slug>/<seat>` is **retained**.
+   - Commits that were not yet integrated stay on that branch. The checkpoint ref names the salvage commit when one was made.
 4. **Root Safety**: The root directory (`$TARGET_DIR`) is protected by explicit path assertion and is never targeted by `worktree remove`.
 
 ---
