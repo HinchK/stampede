@@ -10,7 +10,7 @@ pre-1.0: the public surface is not frozen.
 
 ## [Unreleased]
 
-## [0.7.0] — 2026-12-07 (self-healing startup, hermetic gates, one eligibility module, layout mirror)
+## [0.7.0] — 2026-12-08 (self-healing startup, hermetic gates, one eligibility module, layout mirror)
 
 **Upgrade note.** Suite gates now run under an environment allowlist (GATE-HERM-2, see *Changed*). A project
 whose suite passed only because an unlisted ambient variable leaked through (`LANG`, `PYTHON_BIN`, `GIT_*`, …)
@@ -122,6 +122,10 @@ goes RED until its `profile.env` lists that variable in `TOOLCHAIN_VARS`.
   `--strict` judges parity by the pin it carries; the host's shellcheck no longer decides it. A build that
   fails exits 1 and says the gate did not run: no local run stands in for it. CI builds the image on its Ubuntu
   leg (`tests/test_ci_local.sh` with its real-runtime section on), so the Dockerfile cannot rot unnoticed.
+- CI pins shellcheck at v0.12.0, and the 62 `cmd | grep -q PAT` sites under `pipefail` in `lib/`, `loop-bot-herd.sh`
+  and `tests/` now read from a process substitution or a here-string, so grep's own exit status decides (CI-PIN-2).
+  Under 0.12's SC2337, `grep -q` exits at the first hit, the producer can take SIGPIPE, and the pipeline returns
+  the producer's 141: a pattern that matched could be reported as no-match.
 
 ## [0.6.1] — 2026-11-08 (public readiness, quad-pane floor, lib guide, and test hermeticity)
 

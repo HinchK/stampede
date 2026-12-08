@@ -1,5 +1,22 @@
 # Swarm State Checkpoint: Universal Herdr Swarm (`herd-swarm`)
 
+**Updated:** 2026-12-08  
+**HEAD on main:** `d7d7944` (PR #202 and PR #201 merged, Tag `v0.7.0` published)  
+**Suites:** 39 green, `make check` green on `main` CI (macOS + Ubuntu), version 0.7.0  
+**Landings & Checkpoint Progress:**  
+- **v0.7.0 Release Landed:** PR #201 (`d7d7944`) merged to `main`, tagged `v0.7.0`, release published:
+  - `P0.1` (`1b124f9`): `blocked_by:` waits for integration, not just a terminal status; the integration ledger's last row per ticket decides.
+  - `CI-PIN-2` (PR #202, `6b640a1`): CI pins shellcheck v0.12.0; 62 `| grep -q` pipe sites rewritten (SC2337).
+  - `MIRROR-1` (PR #200, `0ad17cf`): `stampede mirror` (ADR 0021).
+  - Startup-hardening wave, PRs #185–#199: GATE-HERM-2, CI-PARITY-1, SWEEP-1/2, SEAT-1, FAKE-1, SALV-1, SEATMOD-1/2, HYG-1, DOC-1, UNDETERMINED integration gates. §3 item 15 has the per-PR receipts.
+- **Plan of record:** [`docs/roadmaps/2026-12-07-claim-check-and-priority-roadmap.md`](docs/roadmaps/2026-12-07-claim-check-and-priority-roadmap.md): claim audit of the 2026-12-07 teardown, then P0–P2.
+- **Active Dispatch:** none. `ELIG-1` (dispatched 2026-11-09) resolved at `f7284d0` (PR #188).
+- **Open tickets:** `ELIG-2`, `ELIG-3` (staged) and `arbiter-batch-integration` (parked). Nothing after P0.1 has a ticket yet.
+- **Next:** finish P0.1 — fail-closed dependency cycle detection in `lib/tickets.py` that names the cycle, plus the missing-blocker and cycle fixtures in `tests/test_tickets.sh`. Then the execution-containment threat model and ADR (P0).
+**Worktree Cleanup Status:** 1 root worktree; no seat worktrees under `.herdr-swarm/worktrees/`. 6 local branches never merged into `main` (`codex/prototype-stampede-operator`, `docs/looper-hygiene-sprint-spec`, `feat/prior-art-borrows`, `feat/prior-art-items-4-7`, `research/swarm-provider-capabilities`, `research/swarm-routing-hypotheses`), untriaged.  
+
+---
+
 **Updated:** 2026-11-09  
 **HEAD on main:** `78b8b06` (PR #184 merged, Tag `v0.6.1` published)  
 **Suites:** 34 green, `make lint` clean (68 shell files), version 0.6.1  
@@ -294,3 +311,10 @@
       - **F-A (Universal Target Roster Check Bypass)**: Persisted active config path to `.herdr-swarm/config.path` at launch time in `herdr-loop-swarm.sh`. Updated `swarm_verify_seats` in `lib/lifecycle.sh` to resolve config via `.herdr-swarm/config.path` and `STAMPEDE_CONFIG_FILE` fallback, ensuring config-less universal targets enforce missing-seat roster checks and fail closed on missing critical seats (`tests/test_seat_missing.sh` Scenarios C and D).
       - **F-B (OpenCode Verify Anchor Invisibility)**: Updated `seat_wait_ready` in `lib/lifecycle.sh` to accept seat kind. For `opencode`, bypasses `pane wait-output` (whose `STANDING BRIEF:` anchor is scrolled off by alternate-screen TUI redraws) and routes to `herdr agent wait --until idle|done|working`, eliminating false-negative verify timeouts (`tests/test_cli.sh`).
     - **Total Test Suite Health**: All 27 suites green (`make check`), 0 ShellCheck warnings (58 shell files).
+
+15. **v0.7.0 Release & Startup-Hardening Wave (COMPLETE — Merged, Tagged `v0.7.0`)**:
+    - **Wave Charter:** Startup resilience and worktree hygiene ([`maps/startup-resilience-and-worktree-hygiene.md`](maps/startup-resilience-and-worktree-hygiene.md); design and tickets cut in PR #190) and the Herdr layout mirror ([`maps/herdr-layout-mirror.md`](maps/herdr-layout-mirror.md); design approved 2026-12-06).
+    - **Landings (2026-11-17 → 2026-12-08):** #185 UNDETERMINED integration gates (`6a7732f`); #186 Claude seats wait through `agent wait`, F-B (`4d3c5ec`); #187 CLAUDE.md lib-guide link (`2be2fd3`); #188 ELIG-1 `lib/tickets.py`, ADR 0020 slice 1 (`f7284d0`); #189 GATE-HERM-2 hermetic, bounded gates (`e5d9e2a`); #190 orchestration research, startup design and the SWEEP/SEAT/HYG/DOC ticket cut (`31f6e24`); #191 SWEEP-1 (`433da58`); #192 CI-PARITY-1 (`d9b783c`); #193 SEAT-1 (`32db5bf`); #194 FAKE-1 (`7df32c2`); #195 SWEEP-2 (`42f6d95`); #196 SALV-1 (`e8c982c`); #197 SEATMOD-1 (`4181a88`); #198 SEATMOD-2 (`4e688d0`); #199 HYG-1 and DOC-1 (`9ccb249`); #200 MIRROR-1, ADR 0021 (`0ad17cf`); #202 CI-PIN-2 (`6b640a1`); #201 P0.1 and release paperwork (`d7d7944`).
+    - **Release:** `v0.7.0` tagged at `d7d7944` and published 2026-12-08. `CHANGELOG.md` `[0.7.0]` carries the GATE-HERM-2 upgrade note; the CI-PIN-2 entry and the release date were backfilled in the follow-up docs commit, as for v0.5.0.
+    - **Plan of record:** `docs/roadmaps/2026-12-07-claim-check-and-priority-roadmap.md` — P0 dependency readiness (P0.1 partly shipped: blockers wait for integration; cycle detection and the remaining fixtures are open), P0 execution containment, P1 repeatable benchmark and per-seat cost provenance, P2 local-model evaluation. None of the open items has a ticket yet.
+    - **Total Test Suite Health**: 39 suites green; `make check` green on `main` CI (macOS + Ubuntu) at `d7d7944`.
