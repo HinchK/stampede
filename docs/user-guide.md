@@ -319,7 +319,7 @@ stampede attention /path/to/your/repo loud
 stampede attention /path/to/your/repo resume TICKET
 ```
 
-| Event | Quiet | Medium (default) | Loud, always stopped |
+| Event | Quiet | Medium (default) | Loud (stopped until resume) |
 | --- | --- | --- | --- |
 | GREEN gate | Log and notify; you run arbiter | One short AGY summary; you run arbiter | Pause that ticket for your review |
 | New `loop:ready` issue | Queue it | AGY chooses a ready architect; Stampede checks the seat and lease before dispatch | Pause that ticket |
@@ -327,7 +327,11 @@ stampede attention /path/to/your/repo resume TICKET
 | Blocked question | Pause and alert | Pause and alert | Pause and alert |
 
 A pause affects one ticket; independent safe work can continue. A second RED
-pauses the ticket in medium. In quiet, the existing supervisor's `drain-on`
+pauses the ticket in medium. `resume TICKET` clears that ticket's pause and
+approves its next GREEN, new, or RED decision. Blocked questions while that
+approval stands are noted: they do not pause the ticket and they do not spend
+the approval. In loud, that approved decision is the one the table would
+otherwise stop. In quiet, the existing supervisor's `drain-on`
 command explicitly enables deterministic ticket intake without AGY turns;
 this is **ticket dispatch**, not arbiter drain. Ticket state and decisions
 stay in `.herdr-swarm/attention.json`, `worklog.log`,

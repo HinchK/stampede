@@ -357,8 +357,10 @@ if [[ "${PROXY_ENABLED:-false}" == "true" ]]; then
 fi
 
 # Canonical GitHub repository comes from the project profile (lib/profile.sh,
-# resolved fail-closed above — prefer upstream over origin, never a hardcoded
-# default). "none" means local-only operation; gh-dependent features degrade.
+# resolved fail-closed above). detect_repo honors a cached owner/repo slug,
+# then the upstream remote, then origin. An empty REPO is local-only
+# (REPO_LOCAL_ONLY=1); this line prints "none" for that empty value. A stored
+# REPO="none" is rejected before this line. With no slug, gh_sync exits.
 good "Target GitHub repository: ${REPO:-none}"
 
 # ──────────────────────────────────────────────────────────────────────────

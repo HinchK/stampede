@@ -43,7 +43,9 @@ decision is one fresh AGY turn; usage is recorded in
 `medium` is the default attention level: Stampede can assign a ready issue,
 summarize a GREEN verdict, and request one same-worker repair after RED. The
 `quiet` and `loud` settings let you reduce autonomous work or stop at each
-decision. Blocked questions always pause their ticket. Change the setting
+decision. Blocked questions pause their ticket. `stampede attention
+/path/to/repo resume TICKET` clears that pause; further blocked questions
+are noted until the next GREEN, new, or RED decision. Change the setting
 with `stampede attention /path/to/repo quiet|medium|loud`.
 
 Workers never approve their own output. The supervisor runs the project's

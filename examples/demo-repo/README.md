@@ -12,8 +12,10 @@ which seats can run). You never need more than one.
 ## 0. Make the demo your own repo
 
 Stampede supervises a *target* repo and profiles it fail-closed: it wants
-a git repo and a GitHub remote *name* (nothing is ever pushed). So copy
-the demo out of the Stampede checkout and give it both:
+a git repo, and either a GitHub remote *name* or a local-only profile
+(`REPO=""` and `REPO_LOCAL_ONLY=1`). The placeholder remote below is never
+pushed. So copy the demo out of the Stampede checkout and give it a commit
+and a remote:
 
 ```bash
 cp -r "$STAMPEDE/examples/demo-repo" /tmp/demo && cd /tmp/demo

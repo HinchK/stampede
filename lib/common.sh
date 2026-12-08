@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # lib/common.sh — Shared helpers for the swarm libraries
-# Sourced by: lib/profile.sh, lib/config.sh, lib/briefs.sh, lib/lifecycle.sh,
-#             lib/quota.sh, lib/seating.sh
+# Sourced by 17 shell entry points: herdr-loop-swarm.sh, loop-bot-herd.sh,
+# scripts/worktree-sweep.sh, and the lib modules (docs/lib-guide.md).
 #
 # Provides:
 #   slugify: Herdr-legal agent-name slug emitter (grammar ^[a-z][a-z0-9_-]*$,

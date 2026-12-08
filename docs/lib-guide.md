@@ -27,11 +27,15 @@ shell.
 
 **Profile is fail-closed.** Before any workspace mutation, `lib/profile.sh` detects the
 target repo's `REPO`, `ECOSYSTEM`, `TEST_CMD` and `DOCS_DIR` and caches them in
-`<target>/.herdr-swarm/profile.env`. No test runner (`test_cmd_is_runnable` rejects `""`,
-`none`, `true`) means no launch — a synthetic gate would green-light everything. A suite
-sees `PATH`, `HOME`, `CI=true`, its `TMPDIR` and nothing else of the pane's environment; a
-project that needs more (a `GOPATH`, a `VIRTUAL_ENV`) lists the names in `TOOLCHAIN_VARS`
-in that file.
+`<target>/.herdr-swarm/profile.env`. The launcher calls `ensure_profile` with the
+interactive flag on. On a terminal, a missing GitHub remote prompts for `owner/repo` or
+local-only (`REPO=""` and `REPO_LOCAL_ONLY=1`), and a missing suite prompts for a command.
+A stored `REPO="none"` is rejected, and `test_cmd_is_runnable` rejects `""`, `none` and
+`true`. Off a terminal, or when those facts stay unresolved, it returns non-zero and the
+launcher aborts before any workspace mutation. A synthetic gate would green-light
+everything. A suite sees `PATH`, `HOME`, `CI=true`, its `TMPDIR` and nothing else of the
+pane's environment; a project that needs more (a `GOPATH`, a `VIRTUAL_ENV`) lists the
+names in `TOOLCHAIN_VARS` in that file.
 
 **Seating order is a rule, not a preference.** `herdr agent start` has no `--cwd`, so an
 isolated seat must be provisioned before its pane exists: `lib/worktree.sh`
@@ -299,8 +303,8 @@ their validation change.
 - **Consumers:** `herdr-loop-swarm.sh`, `loop-bot-herd.sh`, `lib/briefs.sh`,
   `lib/lifecycle.sh`, `lib/providers.sh`, `lib/quota.sh`, `lib/standby.sh`, the
   `lib/cli/stampede-*` wrappers. Tests: `test_config.sh`, `test_cli_init.sh`, `test_quota.sh`.
-- **Contract:** sourced; directly executable — `lib/config.sh get <path> | seats | dump |--dump-env
-  [slug] | plan |--plan [slug] | markdown [slug] [config]` (default: dump). One underscore helper.
+- **Contract:** sourced; directly executable — `lib/config.sh [get <path>|seats|dump|--dump-env
+  [slug]|plan|--plan [slug]|markdown [slug]] [config.toml]` (default: dump). One underscore helper.
 - **Public functions:**
   - `config_get` — read one config value by dotted key (bools render as `true`/`false`).
   - `config_get_seats` — the seat roster with per-seat properties.
@@ -324,8 +328,8 @@ Touch it when target-repo detection or gate runnability rules change.
   - `save_profile_var` / `read_profile_var` — profile.env read/write.
   - `detect_repo` / `detect_ecosystem` / `detect_test_cmd` / `detect_docs_dir` — one detection each.
   - `test_cmd_is_runnable` — rejects `""`, `none`, `true` (the synthetic-gate guard).
-  - `prompt_test_cmd` — interactive confirmation of a detected suite command.
-  - `ensure_profile` — the fail-closed entry: resolve everything or exit non-zero.
+  - `prompt_test_cmd` — ask for a suite command when detection finds none; `""`, `none`, and `true` are refused.
+  - `ensure_profile` — the fail-closed entry: on a terminal, prompt when the repo or suite is missing; otherwise return non-zero.
 
 ### `lib/providers.sh`
 
@@ -525,7 +529,7 @@ dispatch selection or alert policy changes.
   `test_attention.py`, `test_attention.sh`, `test_autopilot.sh`.
 - **Contract:** executed — `python3 lib/attention.py mode|event|resume|next <repo> [values…]`
   (`next` accepts only `auto`). State lives in `<repo>/.herdr-swarm/attention.json`.
-  Thirteen private methods (not surface).
+  Twelve private methods, plus `_agy_failure_message` (not surface).
 - **Public surface:** class `Attention(repo)` — `mode`, `set_mode`, `is_paused`, `resume`,
   `seat_ready`, `seat_has_outstanding_work`, `profile_value`, `github_repo`, `gate_ready`,
   `issue`, `issue_ready`, `list_issues`, `map_body`, `map_tickets`, `local_ticket_path`,
