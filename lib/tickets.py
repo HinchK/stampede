@@ -130,19 +130,22 @@ def _find(repo, id_or_file):
 
 def _ledger_open_ids(repo):
     """Terminal tickets whose work is queued for the arbiter but not yet
-    integrated/promoted (ADR 0020 decision 4). Missing ledger: none."""
+    integrated/promoted (ADR 0020 decision 4). Missing ledger: none.
+    The ledger keeps one row per (ticket, sha) in enqueue order, so a
+    ticket's last row decides: a conflict at an old sha re-enqueued and
+    integrated at a new one is released."""
     integ = repo / ".herdr-swarm" / "integration.jsonl"
-    open_ids = set()
+    latest = {}
     if not integ.is_file():
-        return open_ids
+        return set()
     for line in integ.read_text(errors="replace").splitlines():
         try:
             row = json.loads(line)
         except ValueError:
             continue
-        if str(row.get("ticket", "")) and row.get("status") not in LEDGER_RELEASED:
-            open_ids.add(str(row["ticket"]))
-    return open_ids
+        if str(row.get("ticket", "")):
+            latest[str(row["ticket"])] = row.get("status")
+    return {t for t, st in latest.items() if st not in LEDGER_RELEASED}
 
 
 def _seat_identity(value):
@@ -181,11 +184,15 @@ def _assignee_reason(assignee, seat):
 
 def _open_blockers(rec, repo):
     by_id, _ = _load_index(repo)
+    ledger_open = _ledger_open_ids(repo)
     open_ids = []
     for bid in rec["blocked_by"]:
         blocker = by_id.get(bid)
-        if blocker is None or blocker["category"] != "terminal":
-            # A blocker with no ticket file counts as open (fail-closed).
+        # Missing blocker: open (fail-closed). A terminal blocker whose work
+        # is still queued for the arbiter is open too: dependents branch
+        # from a base that must already hold it (ADR 0012, 0020 decision 4).
+        if (blocker is None or blocker["category"] != "terminal"
+                or _is_claim(blocker, ledger_open)):
             open_ids.append(bid)
     return open_ids
 

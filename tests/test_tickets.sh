@@ -42,9 +42,15 @@ fx termdone.md      'id: ELIG-TERMDONE' 'status: resolved'
 fx resq.md          'id: ELIG-RES-Q' 'status: resolved' 'owns: lib/m.sh'
 fx resi.md          'id: ELIG-RES-I' 'status: resolved' 'owns: lib/n.sh'
 fx resn.md          'id: ELIG-RES-N' 'status: resolved' 'owns: lib/o.sh'
+fx resc.md          'id: ELIG-RES-C' 'status: resolved' 'owns: lib/p.sh'
+fx blockedq.md      'id: ELIG-BLOCKEDQ' 'status: backlog' 'blocked_by: [ELIG-RES-Q]' 'owns: lib/q.sh'
+fx blockedi.md      'id: ELIG-BLOCKEDI' 'status: backlog' 'blocked_by: [ELIG-RES-I]' 'owns: lib/r.sh'
 # terminal claims depend on the arbiter ledger (ADR 0020 decision 4)
 printf '{"ts":1,"ticket":"ELIG-RES-Q","seat":"x","sha":"a","status":"queued"}\n'      > "$REPO/.herdr-swarm/integration.jsonl"
 printf '{"ts":2,"ticket":"ELIG-RES-I","seat":"x","sha":"b","status":"integrated"}\n' >> "$REPO/.herdr-swarm/integration.jsonl"
+# ELIG-RES-C: conflict at an old sha, re-enqueued and integrated at a new one → released
+printf '{"ts":3,"ticket":"ELIG-RES-C","seat":"x","sha":"c","status":"conflict"}\n'   >> "$REPO/.herdr-swarm/integration.jsonl"
+printf '{"ts":4,"ticket":"ELIG-RES-C","seat":"x","sha":"d","status":"integrated"}\n' >> "$REPO/.herdr-swarm/integration.jsonl"
 # ELIG-RES-N: resolved, ledger exists, no entry for it → no claim (PART-1 regression row)
 
 # ── helpers ─────────────────────────────────────────────────────────────────
@@ -99,6 +105,8 @@ expect_eligible ELIG-ARCH2     headless arch_2
 expect_eligible ELIG-RESEARCH  headless arch_1 'unknown assignee'
 expect_eligible ELIG-BLOCKED   headless arch_1 'blocked by: ELIG-OPEN'
 expect_eligible ELIG-BLOCKEDDONE headless arch_1
+expect_eligible ELIG-BLOCKEDQ  headless arch_1 'blocked by: ELIG-RES-Q'   # resolved, not yet integrated
+expect_eligible ELIG-BLOCKEDI  headless arch_1                             # resolved and integrated
 
 # ── claims: exactly the tickets holding paths (ADR 0020 decisions 1–4) ─────
 claims_has ELIG-INPROG    1   # claimed
@@ -108,6 +116,7 @@ claims_has ELIG-UNKNOWN   1   # unknown status fails closed as a claim
 claims_has ELIG-RES-Q     1   # terminal, work queued for the arbiter
 claims_has ELIG-RES-I     0   # terminal, integrated → released
 claims_has ELIG-RES-N     0   # terminal, absent from the ledger → no claim (PART-1 regression)
+claims_has ELIG-RES-C     0   # last ledger row integrated → released despite older conflict row
 claims_has ELIG-A         0   # intake is never a claim
 claims_has ELIG-QUEUED    0   # queued is intake, not a claim (decision 1)
 claims_has ELIG-HUMAN     0   # intake despite assignee

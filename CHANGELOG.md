@@ -10,7 +10,20 @@ pre-1.0: the public surface is not frozen.
 
 ## [Unreleased]
 
+## [0.7.0] — 2026-12-07 (self-healing startup, hermetic gates, one eligibility module, layout mirror)
+
+**Upgrade note.** Suite gates now run under an environment allowlist (GATE-HERM-2, see *Changed*). A project
+whose suite passed only because an unlisted ambient variable leaked through (`LANG`, `PYTHON_BIN`, `GIT_*`, …)
+goes RED until its `profile.env` lists that variable in `TOOLCHAIN_VARS`.
+
 ### Added
+- **One ticket eligibility module** (ELIG-1, ADR 0020): `lib/tickets.py` (`record` / `eligible` / `claims`) is
+  the single authority for reading tickets and deciding dispatch. Partition and the headless picker ask it. A
+  `queued` ticket is intake and no longer holds its `owns:` paths; a missing or unknown status fails closed; a
+  terminal ticket holds its paths only while its work is still queued for the arbiter.
+- **Self-healing seat seating** (SEAT-1): a seat that dies, hangs or fails to start no longer aborts the boot.
+  The pane is recycled and the provider chain retried (`SEAT_LAUNCH_PENDING_GRACE_MS`, `SEAT_START_RETRIES`);
+  only a seat still dead after the retries fails closed, tearing down what this boot created.
 - **`stampede mirror <herdr-workspace-id> [--dry-run]`** (MIRROR-1, ADR 0021): copy one `herdr` workspace's layout
   into Herdr.app as idle shells — a space named after the workspace, the same tabs in the same order, the same panes
   in the same places, one login shell per pane in that pane's folder. The arrangement is replayed from
@@ -65,6 +78,13 @@ pre-1.0: the public surface is not frozen.
   a recovery runbook — in *Startup self-healing and worktree management* (DOC-1, design §4.E).
 
 ### Changed
+- The per-seat boot state machine lives in `lib/seating.sh` (`seat_boot`) (SEATMOD-1); the console helpers
+  (`say`/`step`/`note`/`warn`/`good`/`bad`) move to `lib/common.sh`.
+- One salvage core, `worktree_salvage` in `lib/worktree.sh`, serves the sweep and teardown (SALV-1). It refuses
+  root checkouts and ignored files, and auto-commits the complete final state. `worktree_prune` with `FORCE=1`
+  no longer skips preservation; that was the last silent data-loss path.
+- The four seat and layout suites share one fake `herdr` (`tests/lib/fake_herdr.py`) instead of four drifting
+  copies (FAKE-1).
 - **A suite gate runs under an allowlist.** `gate_exec` passes a suite exactly `PATH`, `HOME`, `CI=true` and the
   `TMPDIR` its caller chose, plus the profile's approved toolchain variables (GATE-HERM-2, #164). `env -u` could
   only name what to remove, and everything it missed (`LANG`, `PYTHON_BIN`, `GIT_*`, `TERM`) reached the suite.
@@ -80,6 +100,19 @@ pre-1.0: the public surface is not frozen.
 - `tests/test_async_gate.sh` and `tests/test_arbiter.sh` no longer stop on a host with no timeout binary.
 
 ### Fixed
+- A ticket's `blocked_by:` no longer releases it while a resolved blocker's work is still queued for the arbiter
+  and not yet integrated. Dependents waited only for the blocker's status, so they could branch from a base
+  missing that work. Blockers now use the same integration-ledger evidence as path claims (ADR 0012, ADR 0020
+  decision 4). The ledger's last row per ticket decides: a ticket that conflicted at one sha and integrated at
+  a later one is released, where it used to hold its paths forever.
+- `lib/common.sh` no longer replaces a caller's console helpers (SEATMOD-2). Twelve suites define their own
+  `bad()` to count failures; since SEATMOD-1 a failed assertion in them printed ✖ and the suite still exited 0.
+- Under `--swarm-only` the sweep salvages a dirty in-scope worktree only on death evidence (SWEEP-2). An
+  unledgered dirty worktree (a sibling swarm's live seat) is preserved with a warning.
+- An inconclusive integration gate (timeout, missing executable, harness failure) is recorded as UNDETERMINED
+  and left queued with the integration ref unchanged; only an assertion failure is `integration_red`.
+- Claude seats wait for readiness through `agent wait` (interactive-ready); the TUI's alternate screen scrolled
+  the brief anchor away and `pane wait-output` timed out. Unready critical seats are reported at startup.
 - `scripts/ci-local.sh --gnu-sim` never ran the gate. It started `make check` in a stock `ubuntu:24.04`, which
   has no `make`, `shellcheck`, `git`, `python3` or `jq`, so every default run ended in the runtime's
   `exec: "make": executable file not found in $PATH` (CI-PARITY-1, audit D25). The image is now built on
