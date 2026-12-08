@@ -130,8 +130,9 @@ for seat_key in $SEAT_KEYS; do
 done
 
 # ── asynchronous gate engine (ADR 0013) ────────────────────────────────────
-# gate_concurrency: [fanout] config > env override; default 2; clamped 1–8;
-# 0 = legacy inline gating (config-level rollback path).
+# gate_concurrency: an already-set GATE_CONCURRENCY wins over [fanout]
+# gate_concurrency (FANOUT_GATE_CONCURRENCY, default 2). Values above 8
+# clamp to 8. 0 stays 0: legacy inline gating (config-level rollback path).
 GATE_CONCURRENCY="${GATE_CONCURRENCY:-${FANOUT_GATE_CONCURRENCY:-2}}"
 case "$GATE_CONCURRENCY" in
   ''|*[!0-9]*) GATE_CONCURRENCY=2 ;;

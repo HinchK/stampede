@@ -395,9 +395,9 @@ git work tree (advisory). It also holds startup hygiene (HYG-1), the clearances
 the launcher applies once those checks pass. Touch it when dependencies, remedies, or what a
 boot clears change.
 
-- **Consumers:** `herdr-loop-swarm.sh`, `lib/cli/stampede-doctor.sh`,
-  `lib/cli/stampede-autopilot.sh`, `lib/cli/stampede-init.sh`. Tests: the doctor suites for
-  the checks; `test_preflight_hygiene.sh` for hygiene.
+- **Consumers:** `herdr-loop-swarm.sh` and `lib/cli/stampede-doctor.sh`
+  (`preflight_run`). Tests: the doctor suites for the checks;
+  `test_preflight_hygiene.sh` for hygiene.
 - **Contract:** sourced for its `pf_*` primitives; directly executable —
   `lib/preflight.sh [--quiet] [--json]`. Three underscore helpers (not surface).
 - **Public functions:**

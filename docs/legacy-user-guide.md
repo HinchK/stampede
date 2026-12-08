@@ -66,13 +66,16 @@ no business verifying anything else.
 bin/stampede doctor
 ```
 
-One row per seat in `swarm.config.toml`: `OK` (provider found), `MISSING`
-(with an install pointer), or `SKIP` (seat disabled in config — never
-your problem). Then the standing dependency matrix: herdr daemon, jq,
-git, tomllib-capable Python, timeout(1), gh auth.
+One row per seat in `swarm.config.toml`: `OK` (primary provider found),
+`FALLBACK` (a later kind in the chain is usable), `MISSING` (with an
+install pointer), `BAD-KIND` (no registry entry for that kind), or `SKIP`
+(seat disabled in config — never your problem). Then the standing
+dependency matrix: herdr daemon, jq, git, tomllib-capable Python,
+timeout(1), gh auth, plus advisory rows for agent CLIs and whether the
+directory is a git work tree.
 
 Exit code is scriptable: `0` when every **enabled** seat's provider is
-usable, `1` otherwise. Fix the reds before seating — the launcher will
+usable and that matrix has no errors, `1` otherwise. Fix the reds before seating — the launcher will
 fail closed on the same problems, but doctor's table is faster to read.
 
 ## 4. Configure your seats
@@ -296,7 +299,7 @@ Environment variable overrides (`emit_env_wins`) take precedence over `swarm.con
 ### Exit codes (fail-closed CI contract)
 
 The command exits with deterministic status codes so automated pipelines can halt or alert immediately:
-- **`0`**: Success. Every dispatched ticket concluded green and this run wrote no dead-letter record, or the backlog was already empty.
+- **`0`**: Success. This run wrote no dead-letter record and every dispatched ticket concluded green, including when nothing was dispatched.
 - **`1`**: Dead-letter / failure. A usage or configuration error, a dead-letter record from this run, or a dispatched ticket whose latest record is not green.
 - **`3`**: The batch wall clock stopped the run before another dispatch, and every ticket already dispatched had concluded green.
 
