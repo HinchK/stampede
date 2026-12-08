@@ -43,3 +43,15 @@ You run in AGY powered by **Gemini Flash**.
 - **Permitted paths**: `docs/`, `maps/`, `STATE.md`, `CONTEXT.md`, `README.md`.
 - **Forbidden paths** — yours only via an arch seat: `lib/`, `tests/`, `briefs/`, `*.sh`, `Makefile`, `swarm.config.toml`. These carry the swarm's executable behaviour and its gates; a root seat editing them would bypass every verification this project runs.
 - **If you believe a task needs a forbidden path: STOP.** Do not edit it. Report the requirement to the looper / human driver and let an arch seat carry the change through its gated worktree.
+
+---
+
+## Done-Criteria, Verification & Context-Budget Cap
+
+1. **3-Line Task Preamble**: Before starting any non-trivial task or issuing a handoff, state:
+   - **Intended Outcome**: What deliverable or state change is expected.
+   - **Explicit Done-Criteria**: Concrete, testable conditions that define completion.
+   - **Verification Step**: Exact command, test, or check to run before claiming done.
+2. **Seat Lifetime & Compaction Cap**:
+   - Do **not** run a single seat indefinitely across 30+ hours or repeated compactions.
+   - Once this session reaches **2 compactions** or **~300k context tokens**, write a `STATE.md` checkpoint (Decisions Made, Open Items, Next Immediate Action) and request seat rotation / a fresh session.
