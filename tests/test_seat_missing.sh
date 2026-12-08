@@ -92,7 +92,7 @@ rc=$?
 set -e
 [[ "$rc" -ne 0 ]] || { echo "A: up -m b exited 0 with a broken arch seat" >&2; tail -20 "$ENV_DIR/up.log" >&2; exit 1; }
 grep -q "arch-1" "$ENV_DIR/up.log" || { echo "A: failed-seat summary does not name the arch seat" >&2; tail -20 "$ENV_DIR/up.log" >&2; exit 1; }
-if traces_of "$ENV_DIR/fresh project" | grep -q '"swarm_ready"'; then
+if grep -q '"swarm_ready"' < <(traces_of "$ENV_DIR/fresh project"); then
   echo "A: swarm_ready emitted despite a broken critical seat" >&2
   exit 1
 fi
@@ -118,7 +118,7 @@ if grep -q 'Swarm Setup Complete' "$ENV_DIR/up.log"; then
   echo "B: setup was marked complete after a skipped seat" >&2
   exit 1
 fi
-if traces_of "$ENV_DIR/fresh project" | grep -q '"swarm_ready"'; then
+if grep -q '"swarm_ready"' < <(traces_of "$ENV_DIR/fresh project"); then
   echo "B: swarm_ready emitted after a skipped seat" >&2
   exit 1
 fi
@@ -249,7 +249,7 @@ rc=$?
 set -e
 [[ "$rc" -ne 0 ]] || { echo "C: up -m b on config-less target exited 0 with a broken arch seat" >&2; tail -20 "$ENV_DIR/up.log" >&2; exit 1; }
 grep -q "arch-1" "$ENV_DIR/up.log" || { echo "C: failed-seat summary does not name arch seat on config-less target" >&2; tail -20 "$ENV_DIR/up.log" >&2; exit 1; }
-if traces_of "$ENV_DIR/fresh project" | grep -q '"swarm_ready"'; then
+if grep -q '"swarm_ready"' < <(traces_of "$ENV_DIR/fresh project"); then
   echo "C: swarm_ready emitted despite broken critical seat on config-less target" >&2
   exit 1
 fi
@@ -273,7 +273,7 @@ rc=$?
 set -e
 [[ "$rc" -ne 0 ]] || { echo "E: mode a exited 0 with arch_2 missing" >&2; tail -30 "$ENV_DIR/up.log" >&2; exit 1; }
 grep -q "arch-2" "$ENV_DIR/up.log" || { echo "E: mode a did not name the missing arch_2 seat" >&2; tail -30 "$ENV_DIR/up.log" >&2; exit 1; }
-if traces_of "$ENV_DIR/fresh project" | grep -q '"swarm_ready"'; then
+if grep -q '"swarm_ready"' < <(traces_of "$ENV_DIR/fresh project"); then
   echo "E: swarm_ready emitted with a missing critical seat in mode a" >&2
   exit 1
 fi
@@ -331,7 +331,7 @@ rc=$?
 set -e
 [[ "$rc" -ne 0 ]] || { echo "H: up exited 0 with the orchestrator never seated" >&2; tail -30 "$ENV_DIR/up.log" >&2; exit 1; }
 grep -q "looper-" "$ENV_DIR/up.log" || { echo "H: failed-seat summary does not name the looper" >&2; tail -30 "$ENV_DIR/up.log" >&2; exit 1; }
-if traces_of "$ENV_DIR/fresh project" | grep -q '"swarm_ready"'; then
+if grep -q '"swarm_ready"' < <(traces_of "$ENV_DIR/fresh project"); then
   echo "H: swarm_ready emitted despite a missing orchestrator" >&2
   exit 1
 fi
@@ -390,7 +390,7 @@ force_looper_agy "$ENV_DIR/fresh project"
   || { echo "K: status failed after healthy launch" >&2; cat "$ENV_DIR/status.log" >&2; exit 1; }
 grep -E 'looper-.*agy' "$ENV_DIR/status.log" \
   || { echo "K: status does not name the looper as an agy agent" >&2; cat "$ENV_DIR/status.log" >&2; exit 1; }
-if grep -E 'looper-' "$ENV_DIR/status.log" | grep -Eqi 'agentless|[[:space:]]shell[[:space:]]'; then
+if grep -Eqi 'agentless|[[:space:]]shell[[:space:]]' < <(grep -E 'looper-' "$ENV_DIR/status.log"); then
   echo "K: status describes the looper as agentless/shell" >&2
   grep -E 'looper-' "$ENV_DIR/status.log" >&2
   exit 1

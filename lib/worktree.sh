@@ -79,7 +79,7 @@ _wt_add_with_retry() { # WT_PATH BRANCH BASE_REF TARGET_DIR
   printf 'worktree: provision failed for %s after %d attempts: %s\n' "$branch" "$attempt" "$err" >&2
   if (( ! existed_at_entry )) \
      && git -C "$target_dir" show-ref --verify --quiet "refs/heads/${branch}" 2>/dev/null \
-     && ! git -C "$target_dir" worktree list --porcelain 2>/dev/null | grep -q "^worktree ${wt_path}\$" \
+     && ! grep -q "^worktree ${wt_path}\$" < <(git -C "$target_dir" worktree list --porcelain 2>/dev/null) \
      && [[ "$(git -C "$target_dir" rev-list --count "${base_ref}..${branch}" 2>/dev/null || printf 1)" == 0 ]]; then
     git -C "$target_dir" branch -D "$branch" >/dev/null 2>&1 || true
     printf 'worktree: removed orphan branch %s (created by failed provision)\n' "$branch" >&2
@@ -116,7 +116,7 @@ worktree_provision() {
   local wt_real=""
   [[ -d "$wt_path" ]] && wt_real=$(cd "$wt_path" && pwd -P)
   if [[ -n "$wt_real" ]] \
-     && git -C "$target_dir" worktree list --porcelain 2>/dev/null | grep -q "^worktree ${wt_real}\$"; then
+     && grep -q "^worktree ${wt_real}\$" < <(git -C "$target_dir" worktree list --porcelain 2>/dev/null); then
     local cur_branch
     cur_branch=$(git -C "$wt_path" rev-parse --abbrev-ref HEAD)
     git -C "$target_dir" worktree lock --reason "seated: $seat" "$wt_path" >/dev/null 2>&1 || true

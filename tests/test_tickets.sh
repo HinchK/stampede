@@ -67,7 +67,7 @@ expect_eligible() { # ID MODE SEAT [EXPECTED-REASON]
 }
 claims_has() { # ID EXPECTED(0|1)
   local id="$1" want="$2"
-  if "$PYTHON_BIN" "$TICKETS" claims --repo "$REPO" | cut -f1 | grep -qx "$id"; then
+  if grep -qx "$id" < <("$PYTHON_BIN" "$TICKETS" claims --repo "$REPO" | cut -f1); then
     [[ "$want" == 1 ]] && ok "claims holds $id" || bad "claims holds $id (unexpected)"
   else
     [[ "$want" == 0 ]] && ok "claims omits $id" || bad "claims omits $id (expected)"

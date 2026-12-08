@@ -86,7 +86,7 @@ EOF
     for entry in "${_kinds[@]}"; do
       entry=$(printf '%s' "$entry" | tr -d '[:space:]')
       [[ -z "$entry" ]] && continue
-      if ! providers_list_kinds | grep -qx "$entry"; then
+      if ! grep -qx "$entry" < <(providers_list_kinds); then
         invalid+=" $entry"
         continue
       fi
@@ -127,7 +127,7 @@ EOF
         for entry in "${_kinds[@]}"; do
           entry=$(printf '%s' "$entry" | tr -d '[:space:]')
           [[ -z "$entry" ]] && continue
-          if ! providers_list_kinds | grep -qx "$entry"; then
+          if ! grep -qx "$entry" < <(providers_list_kinds); then
             printf 'init: not a provider kind: %s\n' "$entry" >&2
             return 1
           fi

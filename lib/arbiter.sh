@@ -466,7 +466,7 @@ _arb_integrate() { # TICKET SEAT SHA I0
       127) reason='test command or required executable not found' ;;
       2)
         # dash uses exit 2 when sh cannot open a test script.
-        if head -n 1 "$gate_log" | grep -qE "^(0: |[^:]*sh: ([0-9]+: )?)(cannot open|Can't open) "; then
+        if grep -qE "^(0: |[^:]*sh: ([0-9]+: )?)(cannot open|Can't open) " < <(head -n 1 "$gate_log"); then
           reason='test script could not be opened'
         fi
         ;;

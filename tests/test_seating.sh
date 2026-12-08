@@ -290,7 +290,7 @@ assert entry['worktree_dir'] != sys.argv[2], entry
 from pathlib import Path
 assert Path(entry['worktree_dir']).is_dir(), entry
 PY
-git worktree list --porcelain | grep -q 'locked.*seated: arch-one' \
+grep -q 'locked.*seated: arch-one' < <(git worktree list --porcelain) \
   || { echo 'J: worktree not locked as seated' >&2; git worktree list --porcelain >&2; exit 1; }
 
 printf 'test_seating: PASS\n'

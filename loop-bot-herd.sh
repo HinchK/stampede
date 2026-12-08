@@ -390,7 +390,7 @@ _base_is_red() { # SHA → 0 when the merge-base fails the suite too
     0|126|127) return 1 ;;
     2)
       # dash reports a missing script on its first line; a later match is suite output.
-      if [[ -f "$base_log" ]] && head -n 3 "$base_log" | grep -q -E "cannot open|Can't open"; then
+      if [[ -f "$base_log" ]] && grep -q -E "cannot open|Can't open" < <(head -n 3 "$base_log"); then
         return 1
       fi
       ;;

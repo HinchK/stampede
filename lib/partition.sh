@@ -138,7 +138,7 @@ owns_entry_overlaps() { # A B [REPO_DIR]
       ea=$(_owns_glob_expand "$a" "$repo")
       eb=$(_owns_glob_expand "$b" "$repo")
       [[ -n "$ea" && -n "$eb" ]] || return 1
-      comm -12 <(printf '%s\n' "$ea" | sort -u) <(printf '%s\n' "$eb" | sort -u) | grep -q .
+      grep -q . < <(comm -12 <(printf '%s\n' "$ea" | sort -u) <(printf '%s\n' "$eb" | sort -u))
       ;;
     *) return 0 ;;
   esac

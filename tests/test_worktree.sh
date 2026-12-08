@@ -191,7 +191,7 @@ wait "$DEAD_PID" 2>/dev/null || true
 printf '%s\n' "$DEAD_PID" > "$REPO/.herdr-swarm/provision.lock/pid"
 LOCK_OUT=$(worktree_provision lockstale myproj HEAD "$REPO" 2>&1 >/dev/null || true)
 if [[ -d "$REPO/.herdr-swarm/worktrees/lockstale" ]] \
-   && printf '%s' "$LOCK_OUT" | grep -q "stale provision lock"; then
+   && grep -q "stale provision lock" <<<"$LOCK_OUT"; then
   ok "dead-pid lock broken with warning; provision proceeds"
 else
   bad "stale lock recovery (dir exists: $([[ -d $REPO/.herdr-swarm/worktrees/lockstale ]] && echo yes || echo no))"
@@ -261,7 +261,7 @@ AFTER_BRANCHES=$(git -C "$REPO" for-each-ref --format='%(refname:short)' refs/he
 if worktree_provision_ok_probe=$(true); then :; fi
 if [[ "$BEFORE_BRANCHES" == "$AFTER_BRANCHES" ]] \
    && ! git -C "$REPO" rev-parse --verify --quiet "refs/heads/swarm/myproj/allfail" >/dev/null; then
-  if printf '%s' "$FAIL_OUT" | grep -q "provision failed"; then
+  if grep -q "provision failed" <<<"$FAIL_OUT"; then
     ok "all-attempts-fail: no orphan branch left, real error surfaced"
   else
     bad "all-fail error surfaced (branch cleaned but error swallowed)"
@@ -282,7 +282,7 @@ check "LOCKED stale entry survives prune (lock = live-seat marker)" \
 git -C "$REPO" worktree unlock "$WT4" >/dev/null 2>&1 || true   # agent gone
 worktree_reconcile "$REPO" 2>/dev/null
 check "unlocked stale entry is pruned" \
-  '! git -C "$REPO" worktree list --porcelain | grep -q "^worktree $WT4\$"'
+  '! grep -q "^worktree $WT4\$" < <(git -C "$REPO" worktree list --porcelain)'
 check "stale-probe branch survives reconcile" \
   'git -C "$REPO" rev-parse --verify --quiet "refs/heads/swarm/myproj/stale-probe" >/dev/null'
 
@@ -538,7 +538,7 @@ git -C "$HL_REPO" add -A && git -C "$HL_REPO" -c user.email=t@t -c user.name=t c
 git -C "$HL_REPO" worktree add -q "$HL_REPO/.herdr-swarm/worktrees/ghost-seat" -b swarm/hl/ghost-seat >/dev/null 2>&1
 git -C "$HL_REPO" worktree lock --reason "seated: ghost-seat" "$HL_REPO/.herdr-swarm/worktrees/ghost-seat" >/dev/null 2>&1
 rm -rf "$HL_REPO/.herdr-swarm/worktrees/ghost-seat"
-git -C "$HL_REPO" worktree list --porcelain | grep -q "^locked" \
+grep -q "^locked" < <(git -C "$HL_REPO" worktree list --porcelain) \
   && ok "16pre locked stale entry in place (fixture sanity)" \
   || bad "16pre fixture missing locked entry"
 HL_PROV=""
