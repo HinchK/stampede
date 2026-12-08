@@ -157,7 +157,9 @@ launch does that, and only for a dead seat.
 
 ### Where saved work goes
 
-A save puts the worktree's final state in two places:
+A save puts the worktree's final state in two places. `<seat>` is the
+worktree directory's basename: the namespaced agent name
+(`arch-1-<project-slug>` for `[seats.arch_1]`).
 
 - **A salvage branch**, `salvage/<project-slug>/<seat>-<timestamp>`. It holds
   the seat's commits and one more commit with everything that was not
@@ -382,8 +384,10 @@ The candidate stays queued and the drain stops at that ticket. The queue
 record and telemetry trace carry the reason, plus the exit code and log when
 available. Fix the test environment or timeout setting, then run `drain`
 again to test the same candidate. A failing assertion produces `RED` and
-returns the ticket to the worker for repair. Drain continues with the
-tickets behind a handed-back tree or a `RED` record.
+returns the ticket to the worker for repair. A merge conflict is aborted,
+recorded as `conflict`, and handed back; the integration ref stays
+unchanged. Drain continues with the tickets behind a conflict, a
+handed-back tree, or a `RED` record.
 
 ## Run everything automatically (autopilot)
 

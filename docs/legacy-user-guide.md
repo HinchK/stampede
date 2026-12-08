@@ -278,10 +278,10 @@ bin/stampede headless /tmp/demo --max-tickets 3 --timeout 1200
 
 Under the hood, `stampede headless` executes an automated pipeline per ticket:
 1. **Intake & Partition Check**: Scans `maps/tickets/` for `status: backlog` or `status: queued`. Verifies that the ticket's `owns:` declaration does not overlap with any active ticket or existing lease in `.herdr-swarm/leases.json`.
-2. **Ephemeral Worktree Provisioning**: Creates an isolated worktree at `.herdr-swarm/worktrees/<seat>` rooted on a fresh branch `swarm/<slug>/<seat>`.
+2. **Ephemeral Worktree Provisioning**: Creates one isolated worktree for the batch at `.herdr-swarm/worktrees/<seat-key>` on branch `swarm/<slug>/<seat-key>`. `<seat-key>` is the roster key `worktree_provision` receives (`arch_1` when that seat is in the roster). Every ticket reuses that worktree.
 3. **Subprocess Dispatch**: Spawns the vendor CLI directly as a background subprocess (no Herdr pane). Delivers the ticket file as an argv pointer (`BRIEF (file): <absolute path>`) and names a reply file under `.herdr-swarm/channel/<worker>-<nonce>.md`.
 4. **Suite Gate & In-Batch Critique**: Once the worker commits and emits `ARCH DONE #<ticket> <sha>`, the supervisor runs your real test suite. If the test fails (`RED`), headless mode feeds the error back to the worker in an automated critique turn (up to `max_verdict_attempts`, default 2).
-5. **CAS Arbiter Drain**: When the suite passes (`GREEN`), the arbiter acquires `arbiter.lock`, compare-and-swap merges the commit into `swarm/<slug>/integration`, releases the partition lease, and advances to the next ticket.
+5. **CAS Arbiter Drain**: After each ticket, records already queued are drained. A passing integration suite compare-and-swap merges that commit onto `swarm/<slug>/integration`, and leases are released for tickets that integrated. A conflict or an integration-suite `RED` leaves the ref and that lease unchanged. The batch then takes the next ticket.
 
 ### Command flags and configuration
 

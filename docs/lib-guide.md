@@ -652,8 +652,9 @@ arguments. Each wrapper is deliberately thin — policy lives in the module bene
 
 ### `lib/cli/stampede-headless.sh`
 - **Command:** `stampede headless [dir] [--max-tickets N] [--timeout M]`
-- **Purpose:** the unattended batch: dispatch→gate→enqueue per backlog or queued ticket, no panes;
-  dead-letters failures and exits non-zero on them.
+- **Purpose:** the unattended batch: dispatch→gate→enqueue per backlog or queued ticket, then drain
+  records already queued and release integrated leases; no panes; dead-letters failures and exits
+  non-zero on them.
 - **Public function:** `stampede_cmd_headless`.
 
 ### `lib/cli/stampede-init.sh`

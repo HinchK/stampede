@@ -6,8 +6,10 @@
 # the replacement for looper's interactive judgment, per the headless map),
 # dispatch each through the lib/headless.sh subprocess harness, harvest and
 # gate them through the supervisor's HEADLESS-4 wiring (same anchored
-# regexes, same suite gate, same arbiter enqueue), and respect HEADLESS-5's
-# ceilings and dead-letter exits. No Herdr daemon, no panes, no PTY.
+# regexes, same suite gate, same arbiter enqueue). After each ticket,
+# headless_drain_and_release drains records already queued and releases
+# leases whose tickets integrated. HEADLESS-5 ceilings and dead-letter
+# exits still apply. No Herdr daemon, no panes, no PTY.
 #
 # Not named `drain` on purpose (PM guidance 2026-09-24): drain already means
 # arbiter_drain advancing swarm/<slug>/integration — a different operation.

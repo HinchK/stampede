@@ -1482,7 +1482,8 @@ usage: loop-bot-herd.sh [command]
   watch        supervisor loop (default): health, verdicts, suite gate,
                credits, unpushed watch, optional frontier drain
   once         single pass (cron-able)
-  drain-queued background arbiter drain; watch and once never call it
+  drain-queued background arbiter drain; ordinary watch/once do not call it.
+               With autopilot on, each pass does.
   status       readout
   dispatch W B [TICKET]   file-based delegation via the nonce channel,
                           partition-guarded + leased (DOG-16)

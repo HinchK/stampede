@@ -45,7 +45,7 @@ scripts/repo-state.sh [dir]                        # branch, last 10 commits, me
 scripts/worktree-sweep.sh [dir] [--apply] [--force] [--swarm-only] [--slug <slug>]   # dry-run audit by default
 
 # Unattended batch (HEADLESS-6) — backlog and queued tickets in/out, no Herdr panes; reviewer loop off in batch mode
-bin/stampede headless [dir] [--max-tickets N] [--timeout M]   # dispatch→gate→enqueue per ticket; dead-letter + non-zero exit on failures
+bin/stampede headless [dir] [--max-tickets N] [--timeout M]   # dispatch→gate→enqueue per ticket, then drain queued records; dead-letter + non-zero exit on failures
 
 # Supervisor daemon
 ./loop-bot-herd.sh status          # control flags, verdict count, channel files
@@ -131,7 +131,8 @@ releasing at green would let the next worker branch from a base missing that wor
 `herdr agent prompt` saturates the PTY and silently truncates instructions.
 
 **Telemetry.** `lib/telemetry.py` writes JSONL events to `.herdr-swarm/traces/` and streams them as one-line ANSI
-badges in the Ops anchor pane.
+badges. A bounded launch shows them in the Logs tab `telemetry-stream` pane; a legacy unbounded install shows
+them in the Ops anchor pane.
 
 ## Working conventions
 
