@@ -44,7 +44,7 @@ scripts/repo-state.sh [dir]                        # branch, last 10 commits, me
 # (dead pid / absent pane / merged branch), abandoned seats auto-commit into salvage/<slug>/<seat>-<ts>
 scripts/worktree-sweep.sh [dir] [--apply] [--force] [--swarm-only] [--slug <slug>]   # dry-run audit by default
 
-# Unattended batch (HEADLESS-6) — backlog tickets in/out, no Herdr panes; reviewer loop off in batch mode
+# Unattended batch (HEADLESS-6) — backlog and queued tickets in/out, no Herdr panes; reviewer loop off in batch mode
 bin/stampede headless [dir] [--max-tickets N] [--timeout M]   # dispatch→gate→enqueue per ticket; dead-letter + non-zero exit on failures
 
 # Supervisor daemon

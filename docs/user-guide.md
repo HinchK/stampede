@@ -171,8 +171,8 @@ name. `AUDIT.txt` names the original branch, because it is written before
 the branch is renamed.
 
 The reason in `AUDIT.txt` names the path that saved the work: `dead seat
-abandon` or `force sweep` for the launch's sweep, `prune at down` for
-`stampede down`.
+abandon` when the launch archives a dead seat, `force sweep` when a
+`--force` sweep saves a worktree, and `prune at down` for `stampede down`.
 
 `stampede down` saves differently. It commits the complete state on the
 seat's own branch and marks that commit with a branch named

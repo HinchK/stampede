@@ -320,7 +320,7 @@ Before running headless batch mode against a target repository, ensure three ope
    ```json
    {
      "$schema": "https://opencode.ai/config.json",
-     "model": "zai-coding-plan/glm-5.2"
+     "model": "zai-coding-plan/glm-5.3"
    }
    ```
 2. **Sandbox External Directory Permissions**:
