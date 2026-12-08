@@ -3,7 +3,7 @@ stampede_cmd_attention() {
   local root repo="${1:-$PWD}"
   root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
   if [[ "$repo" == "--help" || "$repo" == "-h" ]]; then
-    printf 'Usage: stampede attention [repo] [quiet|medium|loud|resume TICKET]\n'
+    printf 'Usage: stampede attention [repo] [quiet|medium|loud|resume TICKET|next [auto]]\n'
     return 0
   fi
   [[ -d "$repo" ]] || { printf 'attention: repository not found: %s\n' "$repo" >&2; return 1; }

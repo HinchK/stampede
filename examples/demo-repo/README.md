@@ -88,8 +88,8 @@ re-verdict at a **new** sha. That loop is the product.
 
 Green verdicts queue for the arbiter. From the demo directory, create the
 integration ref once, then drain. A standalone `lib/arbiter.sh drain`
-re-tests the *combined* result only when `TEST_CMD` is set; with it unset
-the ref advances and no suite runs:
+re-tests the *combined* result only when `TEST_CMD` is runnable (set, and not
+`none` or `true`); otherwise the ref advances and no suite runs:
 
 ```bash
 "$STAMPEDE"/lib/arbiter.sh init-ref

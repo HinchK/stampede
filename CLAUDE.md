@@ -60,7 +60,7 @@ bash lib/profile.sh ensure <dir> 0          # fail-closed profile resolution (ex
 bash lib/profile.sh is-runnable "<test cmd>" # rejects "", none, true
 bash lib/worktree.sh provision <seat> <slug> [base] [dir]   # WORKTREE_ADOPT_BRANCHES=1 to adopt a stale branch
 bash lib/arbiter.sh enqueue <ticket> <seat> <sha> | enqueue-and-drain <ticket> <seat> <sha> | drain | promote [--pr] [--confirm] | grant-session [--ttl s] | revoke-session | init-ref [base] | pr-body <file>
-bash lib/partition.sh check <ticket.md> [repo] | lease acquire|release|list|reconcile | suggest <base> <branch> [repo] | drift-check <ticket> <owns> <base> <head> [repo]
+bash lib/partition.sh check <ticket.md> [repo] | can-dispatch <ticket.md> [repo] | lease acquire|release|list|reconcile | suggest <base> <branch> [repo] | drift-check <ticket> <owns> <base> <head> [repo] | overlaps <set_a> <set_b> [repo]
 bash lib/gh_sync.sh --dry-run            # ticket ↔ GitHub issue reconciliation (--apply to write)
 python3 lib/telemetry.py log <session> <event> <agent> <ticket> '<json>' --trace-dir <dir>
 python3 lib/telemetry.py stream <session> <trace-dir>

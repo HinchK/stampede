@@ -4,7 +4,7 @@ stampede_cmd_arbiter() {
   local root repo="$PWD" cmd config profile config_env PROJECT_SLUG
   root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
   if [[ "${1:-}" == -h || "${1:-}" == --help ]]; then
-    printf 'Usage: stampede arbiter [repo] init-ref|drain|promote --confirm\n'
+    printf 'Usage: stampede arbiter [repo] init-ref|drain|promote [--pr] [--confirm]|enqueue <ticket> <seat> <sha>|enqueue-and-drain <ticket> <seat> <sha>|grant-session [--ttl s]|revoke-session|pr-body <file>\n'
     printf 'Run these manually: init-ref once, drain after a GREEN gate, promote after review.\n'
     return 0
   fi

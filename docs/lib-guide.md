@@ -50,9 +50,11 @@ read from: Herdr panes in one mode, subprocess logs in the other (HEADLESS-4). E
 downstream of that seam — verdict harvest, the suite gate (`lib/common.sh` `gate_exec`,
 hermetic), the review loop (`lib/lifecycle.sh`), the arbiter queue — is identical code.
 
-**The integration line.** Green gates enqueue through `lib/arbiter.sh`, whose drain gates and
-integrates verified commits onto `swarm/<slug>/integration` (ADR 0019: one slug names seats,
-branches and the integration ref). Reaching the base branch is a human act — `arbiter_promote`
+**The integration line.** Green gates enqueue through `lib/arbiter.sh`. Drain merges each
+gated sha onto `swarm/<slug>/integration`: when `TEST_CMD` is runnable it runs the suite on
+the combined result and advances the ref only if that gate passes; with `TEST_CMD` unset,
+`none`, or `true`, the ref advances with no suite (ADR 0019: one slug names seats, branches
+and the integration ref). Reaching the base branch is a human act — `arbiter_promote`
 with or without `--pr`, or the time-boxed grant that `lib/cli/stampede-autopilot.sh` can mint.
 `lib/partition.sh` keeps concurrent seats disjoint (ticket `owns:` lines plus leases);
 `lib/attention.py` decides what the looper looks at next and throttles alerts;
@@ -350,8 +352,10 @@ onboarding flow or config authoring changes.
 
 - **Consumers:** `lib/cli/stampede-setup.sh`; compiled by `make lint` (`py_compile`).
   Tests: `test_setup.sh` (via suite), `test_seat_missing.sh`.
-- **Contract:** executed — `python3 lib/setup.py <repo> [--non-interactive] [--force]
-  [--launcher PATH] [--attention quiet|medium|loud] [--provider ROLE=KIND …]`.
+- **Contract:** executed — `python3 lib/setup.py <root> <repo> [--non-interactive] [--force]
+  [--launcher PATH] [--attention quiet|medium|loud] [--provider ROLE=KIND …]
+  [--model ROLE=MODEL …] [--pm-count N] [--architect-count N]`. `stampede setup` passes the
+  orchestrator root as the first argument; the parser reads the rest (`sys.argv[2:]`).
 - **Public functions:** `ask`, `parse_assignments`, `probe`, `listed_models`,
   `append_table`, `cost_tier`, `best_listed_model`, `render_config`, `stage`, `main` —
   the wizard's prompt/parse/probe/render pipeline.
@@ -532,8 +536,9 @@ Touch it when batch execution or dead-letter policy changes.
 
 - **Consumers:** `loop-bot-herd.sh` (headless-mode seams), `lib/cli/stampede-headless.sh`.
   Tests: `test_headless.sh`, `test_async_gate.sh`, `test_cli.sh`.
-- **Contract:** sourced (its functions drive the batch loop); no CLI of its own — the
-  wrapper is the entry. One underscore helper.
+- **Contract:** sourced (its functions drive the batch loop); directly executable —
+  `lib/headless.sh spawn <worker> <brief> <worktree> [kind] | status <worker> | kill <worker> [sig] | reap | deadletter-check <session> [state-dir] [since-index]`.
+  The batch users run is `stampede headless`. One underscore helper.
 - **Public functions:**
   - `headless_spawn` — spawn a worker subprocess for a ticket (pidfile + log).
   - `headless_status` / `headless_kill` / `headless_reap` — lifecycle of one worker.
@@ -618,7 +623,7 @@ arguments. Each wrapper is deliberately thin — policy lives in the module bene
 - **Public function:** `stampede_cmd_arbiter`.
 
 ### `lib/cli/stampede-attention.sh`
-- **Command:** `stampede attention [dir] [mode|event|resume|next …]`
+- **Command:** `stampede attention [dir] [quiet|medium|loud|resume TICKET|next [auto]]`
 - **Purpose:** front-end for reading and steering the attention policy state.
 - **Public function:** `stampede_cmd_attention`.
 
