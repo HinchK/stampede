@@ -169,8 +169,8 @@ leases, or owns semantics change.
 - **Public functions:**
   - `owns_normalize` / `owns_parse_line` / `owns_parse_ticket` — parse and normalize owns entries.
   - `owns_entry_overlaps` / `owns_overlaps` — path-overlap predicates (entries and whole lines).
-  - `partition_check` — block a candidate ticket against active tickets and open blockers.
-  - `ticket_blockers_open` — `blocked_by:` / `depends_on:` ids that are not yet terminal.
+  - `partition_check` — block a candidate ticket against live leases and active ticket `owns:` claims.
+  - `ticket_blockers_open` — shell shim: `blocked_by:` / `depends_on:` ids whose category is not terminal. Headless asks `lib/tickets.py eligible`, which also keeps a terminal blocker open (other than `superseded`) while the integration ledger's last row for it is neither `integrated` nor `promoted`.
   - `lease_acquire` / `lease_release` / `lease_list` / `lease_reconcile` — the exclusive-dispatch lease layer over `leases.json`.
   - `partition_drift_check` — after GREEN, record files touched outside the ticket's owns.
   - `partition_suggest` — propose an owns line from a ticket's diff.
@@ -480,8 +480,8 @@ timeout wherever the callers observe it.
 
 ### `lib/tickets.py`
 
-The one Ticket Eligibility module (ELIG-1, ADR 0020): the ticket-frontmatter parser and the
-dispatchable rule that partition and headless share. Touch it only when the status
+The one Ticket Eligibility module (ELIG-1, ADR 0020): the ticket-frontmatter parser.
+Headless asks `eligible`; partition asks `record` and `claims`. Touch it only when the status
 vocabulary or the eligibility rules change, and together with `CONTEXT.md` §16.
 
 - **Consumers:** `lib/partition.sh`, `lib/cli/stampede-headless.sh`. Tests:
@@ -489,7 +489,10 @@ vocabulary or the eligibility rules change, and together with `CONTEXT.md` §16.
 - **Contract:** executed. `record ID_OR_FILE --repo DIR` prints the parsed frontmatter as
   one JSON object (rc 0 found, 1 not). `eligible ID_OR_FILE --mode MODE --seat NAME --repo
   DIR` prints `eligible` or `ineligible: REASON` (rc 0, 1, and 2 for no such ticket).
-  `claims --repo DIR` lists every ticket holding its `owns:` paths.
+  `claims --repo DIR` lists every ticket holding its `owns:` paths. `eligible` keeps a
+  `blocked_by:` or `depends_on:` id open when that ticket is missing, not terminal, or
+  terminal (other than `superseded`) with an integration-ledger last row that is neither
+  `integrated` nor `promoted`.
 
 ### `lib/mirror_plan.py`
 
