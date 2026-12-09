@@ -189,7 +189,7 @@ REPO=$(detect_repo "$TARGET_DIR") || fail "No canonical GitHub remote detected"
 | **Missing Git Remote** | No `upstream` or `origin` in `git remote -v` | Exit 1 immediately | `Add remote: git remote add origin git@github.com:OWNER/REPO.git` |
 | **Missing Repo Override** | `profile.env` empty and `--repo` omitted | Exit 1 immediately | `Specify --repo OWNER/REPO or set REPO in .herdr-swarm/profile.env.` |
 | **Invalid Slug Format** | Target not matching `^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$` | Exit 1 immediately | `Verify repository slug follows 'owner/repo' syntax.` |
-| **Dirty Working Tree** | Uncommitted git changes in `maps/tickets/` | Warn / require confirmation on `--apply` | `Commit or stash local ticket changes before applying sync.` |
+| **Dirty Working Tree** | Uncommitted git changes in `maps/tickets/` | No check. `--apply` still updates frontmatter and calls `gh` | The tool does not inspect the working tree. |
 
 ### C. Zero Unconfirmed Writes Guarantee
 
@@ -212,12 +212,13 @@ Synchronize local maps/tickets/*.md with upstream GitHub Issues.
 
 Options:
   --dry-run              Preview planned actions without making changes (DEFAULT)
-  --apply                Execute planned changes (API mutations and frontmatter updates)
+  --apply, --sync        Execute planned changes (API mutations and frontmatter updates)
   --repo <OWNER/REPO>    Target GitHub repository (overrides auto-detected remote)
   --target-dir <DIR>     Root project directory (default: current working directory)
   --direction <DIR>      Sync direction: push | pull | both (default: push)
   --ticket <ID_OR_FILE>  Restrict sync to a specific ticket (e.g. T-017)
   --json                 Output machine-readable JSON plan/results
+  --quiet                Suppress decorative headers and non-essential output
   --help, -h             Show this help message
 ```
 

@@ -7,10 +7,11 @@ run the arbiter yourself.
 
 ## Set up a repository
 
-Install Herdr, Git, `jq`, a Python with `tomllib`, `timeout(1)`, GitHub CLI,
-and the harnesses you want to use. AGY is required for the looper in this
-release. Claude and OpenCode are recommended for the initial PM and architect
-seats; setup can assign installed frontier harnesses to those roles instead.
+Install Herdr, Git, `jq`, a Python with `tomllib`, `timeout(1)`, an
+authenticated GitHub CLI, and the harnesses you want to use. AGY is required
+for the looper in this release. Claude and OpenCode are recommended for the
+initial PM and architect seats; setup can assign installed frontier harnesses
+to those roles instead.
 Local model detection is deferred.
 The target Git repository needs an initial commit so isolated seats can branch
 from `HEAD`.
@@ -81,8 +82,8 @@ see [The worktree sweep](#the-worktree-sweep).
 
 ### What every launch does
 
-1. **Checks the toolchain** (Herdr, `jq`, Git, Python, `timeout(1)`, GitHub
-   CLI) and stops if a required piece is missing.
+1. **Checks the toolchain** (Herdr, `jq`, Git, Python, `timeout(1)`, an
+   authenticated GitHub CLI) and stops if a required piece is missing.
 2. **Clears stale startup state.** Locks left behind by a crashed process
    are broken, and empty test scratch directories are removed. See
    [Startup hygiene](#startup-hygiene).
