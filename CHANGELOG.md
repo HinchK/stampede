@@ -11,14 +11,16 @@ pre-1.0: the public surface is not frozen.
 ## [Unreleased]
 
 ### Added
-- Verdict rows and `integration.jsonl` rows carry the telemetry `session_id`, and each dispatch logs a
-  `dispatch.prompt` event with its measured size in bytes (SESSION-1), so a run's traces, verdicts and queue can
-  be joined on one key.
+- Verdict rows and `integration.jsonl` rows carry the project's telemetry `session_id`, and each
+  `loop-bot-herd.sh dispatch` logs a `dispatch.prompt` event with its measured size in bytes (SESSION-1), so the
+  traces, verdicts and queue written under one state directory can be joined on one key. A failed session-id mint
+  never blocks a ledger write; the field is simply left out.
 
 ### Fixed
 - A stale or unresolvable `ARCH DONE` anchor that stays visible in a pane is recorded once per (ticket, sha, kind)
-  instead of once per supervisor pass (DRIFT-DEDUP-1); one live ledger had held 109 rows for 2 tickets. A
-  cleaned-up tree at the same sha is still gated, and headless batches keep one row per attempt.
+  once its nudge has been delivered, instead of once per supervisor pass (DRIFT-DEDUP-1); one live ledger had held
+  109 rows for 2 tickets. A nudge that is lost is retried on the next pass, and each row says whether it was
+  delivered. A cleaned-up tree at the same sha is still gated, and headless batches keep one row per attempt.
 
 ## [0.7.0] — 2026-12-08 (self-healing startup, hermetic gates, one eligibility module, layout mirror)
 
