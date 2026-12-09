@@ -62,3 +62,18 @@ grep -nE '&& ok ' tests/*.sh | grep -vE '\|\| *bad' | wc -l                     
 /bin/bash tests/test_cli.sh; echo "rc=$?"                                         # expect rc=1 and the remedy
 make check
 ```
+
+## State at suspension
+
+Recorded 2026-12-09 when the [map](../verdict-trust.md#suspended) was suspended.
+
+- **Work done.** Branch `verdict-4/aborted-suite-is-red`, tip `1e5b01c`, pushed to origin on `main` at `4d93758`. No pull request is open and nothing is merged. Four commits:
+  - `eb35269`: a live HANDOFF block.
+  - `8c1d7b5`: the completion-sentinel helper and `tests/test_suite_sentinel.sh`; fail branches on five `&& ok` lines in `tests/test_worktree.sh`; missing `timeout`, `jq` and `tomllib` now fail with a remedy instead of skipping; a `CONTRIBUTING.md` note.
+  - `0131154`: the arbiter's killed drain now kills its whole process tree, with a seeded-regression pair and the changelog bullet.
+  - `1e5b01c`: HANDOFF records the suspension and what was verified.
+- **Verified.** Each suite run on its own: `tests/test_arbiter.sh` 182 of 182 on three runs in a row, `tests/test_suite_sentinel.sh` 10 of 10, lint clean.
+- **Not verified.** The full `make check` was stopped at the suspension and has not run on this branch. CI has not run either.
+- **Not done.** Check the ticket's Done-Criteria against the branch before treating it as finished: it was stopped mid-ticket.
+- **To resume.** Rebase onto `main`, run the full `make check`, finish any unticked Done-Criteria, open the pull request.
+
