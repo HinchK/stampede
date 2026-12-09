@@ -27,6 +27,8 @@ So with the root on a side branch, `promote --confirm` fast-forwards that side b
 
 **The loser.** `lib/arbiter.sh:134` writes `status:"retry"` when the CAS update loses. The drain loop (`:357`) selects `queued` only, and nothing in `lib/`, `scripts/` or the supervisor reads `retry`. The ticket is already retired green (`loop-bot-herd.sh:970-973`), so it is never re-gated. Its lease stays held (`:1286-1289`), and overlapping tickets stay parked. The comment at `:388-392` still calls the loser "still queued".
 
+**The enqueue.** `arbiter_enqueue` (`lib/arbiter.sh:230-269`) never reads the integration ref and appends a queued record even when the ref does not exist; only `drain` (`:371-381`) and `promote` (`:677-680`) refuse. `CONTEXT.md` §14 used to say that "all drain and enqueue operations must fail closed" when the ref is missing; the Cursor stack narrowed that sentence to the code on 2026-12-08. The narrowing was accepted as true, and this ticket gives the code the teeth the old sentence described.
+
 Decided with the driver on 2026-12-08: the base is recorded in `profile.env` by `ensure_profile`; `retry` is re-gated from the new tip, up to two attempts, then blocked with a hand-back.
 
 ## Done-Criteria
@@ -37,7 +39,8 @@ Decided with the driver on 2026-12-08: the base is recorded in `profile.env` by 
 4. The drain: a `retry` record is re-gated from the current integration tip, at most two times. After that it is marked `blocked`, the worker gets the hand-back message (`arbiter_handback_feedback`), and the looper is told. The stale comment at `:388-392` is corrected.
 5. Seeded pairs in `tests/test_arbiter.sh`: root on another branch (expect rc 1, the refusal text, no `promoted` row, the ref unmoved); detached root (expect rc 1); `init-ref` with no base (expect rc 1); a forced CAS loss followed by another drain (expect the record to reach `integrated`, or `blocked` with a hand-back after two attempts).
 6. ADR 0019 gains a dated amendment: the base branch is resolved the same fail-closed way as the integration ref.
-7. `make check` is green on both legs. One `[Unreleased]` bullet in `CHANGELOG.md`. If `docs/user-guide.md`'s promote paragraph needs new wording, hand it to [VERDICT-12](verdict-12-docs-remainder.md) in the resolution.
+7. `arbiter_enqueue` refuses when the integration ref does not exist, printing the same `init-ref` remedy the drain prints, so the rule in `CONTEXT.md` §14 holds at enqueue as at drain and promote. A seeded pair in `tests/test_arbiter.sh`: enqueue with the ref missing (expect rc 1, no row appended, the remedy on stderr); the same enqueue after `init-ref` (expect a queued row). If `loop-bot-herd.sh` treats the refusal in a way this ticket cannot reach, hand that line to [VERDICT-8](verdict-8-refused-enqueue-is-not-green.md) in the resolution instead of editing the file.
+8. `make check` is green on both legs. One `[Unreleased]` bullet in `CHANGELOG.md`. If `docs/user-guide.md`'s promote paragraph needs new wording, hand it to [VERDICT-12](verdict-12-docs-remainder.md) in the resolution.
 
 Out of scope: renaming or moving existing integration refs; pushing anything; the supervisor's unpushed-count helper.
 

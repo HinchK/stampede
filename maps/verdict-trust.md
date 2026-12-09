@@ -8,14 +8,16 @@ This map carries execution, which a decisions-only map does not: the audit had a
 
 ## Active Frontier
 
+Resolved:
+
+- [x] [VERDICT-1](tickets/verdict-1-land-the-cursor-docs-stack.md) — land the Cursor docs stack (resolved 2026-12-08: landed through #225, merge `96b2dd7`)
+
 Takeable now:
 
-- [ ] [VERDICT-1](tickets/verdict-1-land-the-cursor-docs-stack.md) — human: land the Cursor docs stack (one review of the cumulative diff, then merge the tip)
+- [ ] [VERDICT-2](tickets/verdict-2-land-recovered-drift-dedup-and-session.md) — land the recovered DRIFT-DEDUP-1 and SESSION-1, each with a ticket file (was blocked by VERDICT-1)
+- [ ] [VERDICT-3](tickets/verdict-3-seat-brief-policy.md) — the seat-brief policy from the same stash, as its own pull request (was blocked by VERDICT-1)
 
 Blocked, in the order they open up:
-
-- [ ] [VERDICT-2](tickets/verdict-2-land-recovered-drift-dedup-and-session.md) — land the recovered DRIFT-DEDUP-1 and SESSION-1, each with a ticket file (after VERDICT-1)
-- [ ] [VERDICT-3](tickets/verdict-3-seat-brief-policy.md) — the seat-brief policy from the same stash, as its own pull request (after VERDICT-1)
 - [ ] [VERDICT-4](tickets/verdict-4-aborted-suite-is-red.md) — an aborted suite is red; assertions that can fail; `timeout(1)` as a declared prerequisite (after VERDICT-2)
 - [ ] [VERDICT-5](tickets/verdict-5-unverified-ci-leg-is-not-green.md) — a CI leg that never got a runner is unverified (after VERDICT-4)
 - [ ] [VERDICT-7](tickets/verdict-7-review-range-and-teardown-consent.md) — the review fast path judges the whole change; `down` asks first (after VERDICT-4)
@@ -29,7 +31,7 @@ Blocked, in the order they open up:
 - [ ] [VERDICT-12](tickets/verdict-12-docs-remainder.md) — the documentation remainder (after VERDICT-1, VERDICT-4, VERDICT-6, VERDICT-9)
 - [ ] [VERDICT-13](tickets/verdict-13-ci-required-on-main.md) — human: CI required on `main`; close the map (after every other ticket)
 
-15 tickets: 1 takeable, 14 blocked. Two are the driver's (VERDICT-1, VERDICT-13). ELIG-2 and ELIG-3 were re-parented here from [Ticket Eligibility](ticket-eligibility.md), ids stable.
+15 tickets: 1 resolved, 2 takeable, 12 blocked. Two are the driver's (VERDICT-1, resolved; VERDICT-13, last). ELIG-2 and ELIG-3 were re-parented here from [Ticket Eligibility](ticket-eligibility.md), ids stable.
 
 Order: the Cursor stack and the recovered work go first, because both edit `loop-bot-herd.sh`, which four later tickets also need. Then VERDICT-4, because it owns `tests/` and every later ticket's seeded-regression pair depends on the sentinel it installs; nothing that edits a suite starts before it integrates. After that the chain runs through the files: VERDICT-8 then ELIG-2 then VERDICT-11 on `loop-bot-herd.sh` and `tests/test_async_gate.sh`; ELIG-2 then VERDICT-6 then VERDICT-10 on `lib/partition.sh`; VERDICT-8 then VERDICT-9 on `tests/test_arbiter.sh`. VERDICT-3, VERDICT-5, VERDICT-7 and ELIG-3 have no further dependency and fill the gaps. The destination is reached when VERDICT-13 resolves.
 
@@ -44,6 +46,7 @@ Order: the Cursor stack and the recovered work go first, because both edit `loop
   - `CHANGELOG.md` is edited by every code ticket and owned by none. Each appends one `[Unreleased]` bullet in its pull request. On a textual conflict, rebase and re-verdict. The precedent is the last wave, where seven of nine tickets left the changelog to the release pull request and one shipped unlisted; VERDICT-12 checks nothing is missing. A ticket that adds, renames or removes a public function in `lib/` also adds `docs/lib-guide.md` to its `owns:` and updates that file itself.
   - Human-only acts: merging, pushing, branch rules, pausing the Cursor automation (VERDICT-1, VERDICT-13).
   - Automation pull requests: one stack at a time; documentation and usage text only; a behaviour change closes the pull request. VERDICT-12 writes this into `CONTRIBUTING.md`.
+  - Automation pull requests chain branch to branch: each one's base is the previous one's branch, so merging the top one merges nothing into `main`. Read `baseRefName` before merging. To land a chain, retarget its top pull request to `main` and merge that; close the others by hand once their heads are in `main`. Learned on VERDICT-1, the hard way.
   - A CI leg cancelled as "not acquired by Runner of type hosted" is *unverified*. Re-run it before merging; do not read it as green or as a code failure.
   - A human task in progress without `owns:` holds the whole repository once VERDICT-6 lands, as ADR 0012 §E says. That is intended.
 - **Before the first dispatch on the driver's machine** (state on 2026-12-08, not code): run `bash lib/arbiter.sh init-ref`, because the local integration ref `swarm/stampede/integration` was deleted that day and `arbiter_drain` refuses without it (`lib/arbiter.sh:368-378`); start the `herdr` daemon; expect `stampede doctor` to report the stale 2026-11-08 `seats.json`.
@@ -54,13 +57,14 @@ Order: the Cursor stack and the recovered work go first, because both edit `loop
 
 <!-- the index: one line per closed ticket, enough to judge relevance, then the ticket for the detail -->
 
-_None yet. Charting resolves nothing._
+- [Land the Cursor docs stack](tickets/verdict-1-land-the-cursor-docs-stack.md): twenty chained documentation pull requests (#206, #208 to #226) landed on `main` as one merge through #225 (`96b2dd7`), after two reviews and a local full gate on the exact merged tree. One progress-message hunk was waived, and four documentation statements the stack narrowed to match unchanged code were accepted as true, with the teeth scheduled on [VERDICT-9](tickets/verdict-9-bound-base-branch-and-cas-retry.md) and one question left in the fog.
 
 ## Not yet specified
 
 In scope, not yet sharp enough to ticket. Each names what has to happen first.
 
 - **Headless conclusion ignores the arbiter.** `lib/headless.sh:296-308` runs the drain with `|| true` and never reads the outcome, so a drain that ends in conflict, RED or refusal still prints "concluded green" and exits 0 with the lease held. `lib/headless.sh:104-110` also refuses a critique turn while the worker's pid lives, so a first stale verdict can dead-letter with attempts unused. Revisit after VERDICT-9 settles hand-back semantics, and after VERDICT-2 lands.
+- **An ungated integration at the library level.** `arbiter_drain` advances the integration ref with no suite when `TEST_CMD` is unset, `none` or `true` (`lib/arbiter.sh:59-62`, `:436`; pinned by `tests/test_arbiter.sh` case 215). `stampede arbiter` refuses that case (`lib/cli/stampede-arbiter.sh:49-52`), and so does the profile. The Cursor stack made the documentation say this; the code did not change. Decide whether the library keeps its ungated path or refuses like the command does. Revisit with VERDICT-9, which owns `lib/arbiter.sh`.
 - **A pinned macOS runner label.** `macos-latest` resolved to `macos-26-arm64`, the image in GitHub's capacity notice. Whether a pinned label is assigned runners more reliably needs a week of run data. Revisit at VERDICT-13.
 - **Undetermined gates have no retry cap under autopilot.** A deterministic exit 124 re-runs the suite on every pass and blocks the head of the queue (`lib/arbiter.sh:313-323`). Revisit after VERDICT-9.
 - **Headless worktrees are listed by `down` and never retired.** The ledger records `headless-<seat>` (`lib/cli/stampede-headless.sh:118`) while the worktree lives at `worktrees/<seat>` (`:133`), and `worktree_prune` recomputes the path from the name (`lib/worktree.sh:275`). Revisit after VERDICT-7.

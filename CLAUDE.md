@@ -112,7 +112,7 @@ agent's own claim that tests passed.
 **Integration pipeline.** A green verdict is enqueued to `lib/arbiter.sh` (`.herdr-swarm/integration.jsonl`). `drain`
 holds one lock and merges the **gated sha** (not the branch tip) onto `swarm/<slug>/integration` in its own detached
 worktree. When `TEST_CMD` is runnable it runs the suite on the *combined* result and advances the ref with a compare-and-swap
-(`update-ref <ref> <new> <expected-old>`) only if that gate passes; with `TEST_CMD` unset, `none`, or `true`, the ref advances with no suite. A plain `update-ref` silently loses concurrent updates; CAS rejects the
+(`update-ref <ref> <new> <expected-old>`) only if that gate passes; with `TEST_CMD` unset, `none`, or `true`, the ref advances with no suite. `stampede arbiter` refuses that case outright (`lib/cli/stampede-arbiter.sh:49-52`); only a bare `bash lib/arbiter.sh drain` reaches it. A plain `update-ref` silently loses concurrent updates; CAS rejects the
 losers loudly. Conflicts are aborted and handed back to the worker — the arbiter never resolves them, never rebases a
 seat branch, and never writes the base branch. `main` moves only by human `promote`: `merge --ff-only` **run inside the
 root worktree**, or a PR. Moving a checked-out branch from outside its worktree leaves that checkout staging a reversal.
