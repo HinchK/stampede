@@ -1,0 +1,242 @@
+# lib
+
+## Overview
+Bash and Python libraries behind the launcher (`herdr-loop-swarm.sh`), the supervisor (`loop-bot-herd.sh`) and the `stampede` CLI.
+- Shell libraries are `source`d. Most also run as a CLI through a bottom `case "$1"` block.
+- Python modules are run through `$PYTHON_BIN` from `resolve_python`.
+- A library can ship before anything calls it. Where a caller was read, it is cited as "caller: file:line". "No herd caller" means a grep of `herdr-loop-swarm.sh`, `loop-bot-herd.sh`, `bin/` and `lib/` found none.
+
+## Interface
+- Subcommand front ends: [./cli/EGM.md](./cli/EGM.md)
+- `arbiter.sh` (integration queue)
+  - `arbiter_enqueue TICKET SEAT SHA`: adds a queued row to `integration.jsonl`. Caller: `loop-bot-herd.sh:644`.
+  - `arbiter_enqueue_and_drain`: enqueue, then drain.
+  - `arbiter_queued_count`: prints the number of queued rows.
+  - `arbiter_drain`: merges each queued row's gated sha onto `refs/heads/swarm/<slug>/integration`. Callers: `lib/headless.sh`, `loop-bot-herd.sh:1480`.
+  - `arbiter_promote [--pr] [--confirm]`: moves base forward, either by `merge --ff-only` in the root checkout or by opening a PR. Caller: `loop-bot-herd.sh:1503`.
+  - `arbiter_grant_session [--ttl s]` / `arbiter_revoke_session`: write or remove the promote grant.
+  - `arbiter_init_ref [base]`: creates the integration ref once.
+  - `arbiter_pr_body FILE`: writes the PR body.
+  - `arbiter_lock` / `arbiter_unlock`: the drain lock.
+  - Environment it reads (`_arb_cfg`): `REPO_DIR`, `STATE_DIR`, `PROJECT_SLUG`, `BASE_BRANCH`, `TEST_CMD`, `SUITE_TIMEOUT_S` (default 300).
+- `attention.py` (looper attention policy)
+  - CLI: `mode [quiet|medium|loud]`, `event KIND TICKET EVIDENCE [SEAT]`, `resume T`, `next [auto]`.
+  - Class `Attention`, methods `event`, `next_ready_ticket`, `resume` and `ask`.
+  - Callers: `loop-bot-herd.sh:837,1197,1215`, `herdr-loop-swarm.sh:764`.
+- `briefs.sh`
+  - `substitute_template IN OUT VARS_JSON`: fills `{{KEY}}` placeholders.
+  - `render_all_briefs [dir] [slug]`: renders `briefs/*.in.md` into `.herdr-swarm/briefs/`.
+  - `deliver_brief_nonce SEAT PATH`: sends one prompt that carries the brief's file path, not its text.
+  - CLI: `render`, `deliver`.
+- `common.sh`
+  - `slugify`
+  - `gate_exec DIR TMPDIR SECONDS CMD [PROFILE]`: runs the test suite with a bounded time limit.
+  - `gate_tree_matches DIR SHA`
+  - `resolve_timeout`, `resolve_gate_timeout`
+  - `lock_reap_stale LOCK [reap|release]`
+  - `telemetry_session_id`
+  - `herdr_has_wait_output`
+  - `evidence_host`, `evidence_sha256`
+  - Console helpers `say`, `step`, `note`, `warn`, `good` and `bad`.
+  - CLI: `gate`.
+- `config.sh`
+  - `config_get PATH [default] [toml]`
+  - `config_get_seats`, `config_get_seat_prop`
+  - `config_project_slug`
+  - `config_dump_env SLUG [toml]`: emits `export` lines for `CONFIG_*`, `SWARM_*`, `FANOUT_*`, `PROXY_*`, `GEOM_*` and `SEAT_*`.
+  - `config_plan_preview`, `config_plan_markdown`
+  - CLI: `get`, `seats`, `dump`, `plan`, `markdown`.
+- `gate_timeout.py`
+  - `gate_timeout.py SECONDS[smhd] CMD...`: a portable `timeout(1)` used when `timeout`/`gtimeout` is missing. It returns 124 on expiry.
+- `gh_sync.sh` (manual CLI, no herd caller)
+  - Flags: `[--dry-run|--apply] [--repo O/R] [--target-dir D] [--direction push|pull|both] [--ticket IDS] [--json] [--quiet]`.
+  - Reconciles `maps/tickets/*.md` with GitHub issues.
+- `headless.sh`
+  - `headless_spawn WORKER BRIEF WT [opencode|claude|agy]`
+  - `headless_status`, `headless_kill`, `headless_reap`
+  - `headless_attempt_count`, `headless_deadletter_due`
+  - `dead_letter_record`, `headless_deadletter_count`
+  - `headless_drain_and_release`
+  - Callers: `loop-bot-herd.sh` (sourced at :107) and `lib/cli/stampede-headless.sh`.
+- `layout_engine.sh`
+  - `split_pane PANE DIR [ratio] [cwd]`
+  - `tab_by_label WS LABEL`
+  - `enforce_tab_pane_limit WS [max=4]`
+  - `check_and_relocate_geometry`: a no-op.
+- `lifecycle.sh`
+  - `find_workspace_by_cwd [dir]`
+  - `swarm_status [dir]`
+  - `swarm_down DIR ASSUME_YES KEEP_WS`
+  - `swarm_verify_seats [dir] [timeout_ms]`
+  - `seat_wait_ready NAME PANE TIMEOUT_MS [KIND]`
+  - `lifecycle_confirm`
+  - Review loop: `review_loop_on_gate_green`, `review_loop_assign_reviewer` and `review_loop_on_review_verdict`. They emit directives `ENQUEUE`, `DISPATCH_REVIEWER`, `DISPATCH_CRITIQUE`, `ALERT_BLOCKED` and `ALERT_INVALID`.
+  - Other review helpers: `review_loop_init`, `review_loop_enabled`, `review_loop_max_rounds`, `review_loop_findings_path`, `review_loop_status`, `review_canonical_sha`.
+  - Callers: `herdr-loop-swarm.sh` and `loop-bot-herd.sh:420,552,748`.
+- `mirror.sh` / `mirror_plan.py`
+  - `mirror_run WS DRY`: rebuilds a Herdr workspace as a Herdr.app space. The other `mirror_*` functions are internal steps.
+  - `mirror_plan.py`: stdin `{layout, folders}`, stdout `{root, splits}`. Python API: `plan()`, `first_size()`, class `Malformed`.
+- `partition.sh`
+  - `owns_normalize`, `owns_parse_line`, `owns_entry_overlaps`, `owns_overlaps`
+  - `partition_check FILE [repo]`: rc 0 dispatchable, 2 dispatchable but exclusive, 1 blocked.
+  - `lease_acquire TICKET [SEAT] [BRANCH] [OWNS|-]`, `lease_release`, `lease_list`, `lease_reconcile`
+  - `partition_drift_check`, `partition_suggest`
+  - `ticket_blockers_open`: caller `loop-bot-herd.sh:1310`.
+  - CLI: `check`, `can-dispatch`, `lease ...`, `suggest`, `drift-check`, `overlaps`.
+- `preflight.sh`
+  - `preflight_run`, `preflight_exit_code`
+  - `preflight_report_text`, `preflight_report_json`
+  - `preflight_hygiene [STATE_DIR]`
+  - `pf_check_*`
+  - CLI: `[-q] [--json]`.
+- `profile.sh`
+  - `ensure_profile DIR [interactive]`
+  - `test_cmd_is_runnable CMD`
+  - `detect_repo`, `detect_ecosystem`, `detect_test_cmd`, `detect_docs_dir`
+  - `save_profile_var`, `read_profile_var`, `prompt_test_cmd`
+  - CLI: `ensure`, `dump`, `is-runnable`.
+- `providers.sh`
+  - `providers_kind_probe KIND`: prints `ok …`, `missing …` or `unknown-kind`.
+  - `providers_list_kinds`: claude, opencode, agy, pi.
+  - `providers_kind_binary`, `providers_kind_remediation`
+  - `providers_healthy_chain`, `providers_resolve_chain`
+  - `providers_start_agent NAME KIND PANE MODEL [CWD]`
+  - `providers_write_opencode_model`
+  - `providers_check_opencode_models TOML`: caller `herdr-loop-swarm.sh:266`.
+  - `providers_seats_from_config TOML`: prints `key|kinds|enabled|name` lines.
+- `pyenv.sh`
+  - `resolve_python`: exports a `PYTHON_BIN` that can import `tomllib`. Running `bash lib/pyenv.sh` prints the path.
+- `quota.sh`
+  - `quota_probe_kind KIND [SEAT]`: prints `ok:<N>s` or `unknown`. Caller: `loop-bot-herd.sh:517`.
+  - `quota_probe_openrouter`
+  - `quota_wait_banner`
+  - `quota_gate KIND [SEAT] [DIR]`
+  - CLI: `gate`, `wait`.
+- `roles.py`
+  - `seat_role`, `seat_roles`: imported by `attention.py` and `setup.py`.
+- `seating.sh`
+  - `seat_boot SEAT_KEY ANCHOR IDX [PREV_PANE]`: caller `herdr-loop-swarm.sh:511`.
+  - `recycle_seat_pane`, `abort_skipped_seat`
+  - Herdr query helpers: `agent_registration_state`, `pane_of_agent`, `agent_launch_pending`, `recorded_pane`, `pane_present`, `anchor_has_agent`.
+- `setup.py` (`stampede setup`)
+  - Arguments: `<root> [repo] [--non-interactive] [--force] [--launcher P] [--attention M] [--provider ROLE=KIND] [--model ROLE=MODEL] [--pm-count N] [--architect-count N]`.
+- `standby.sh` (manual CLI, no herd caller)
+  - `standby_status`, `standby_up DIR FORCE`, `standby_down DIR YES`.
+  - CLI: `status|up|down [dir] [--force|--yes]`.
+- `telemetry.py`
+  - `log <session> <event> [agent] [ticket] [json] [--trace-dir D]`
+  - `stream <session> [dir] [--once]`
+  - Python API: `log_event`, `badge_for`, `format_event`.
+- `tickets.py`
+  - `record ID [--repo]`
+  - `eligible ID --mode M --seat S`: rc 0 eligible, 1 ineligible, 2 no such ticket.
+  - `claims [--repo]`
+- `worktree.sh`
+  - `worktree_provision SEAT SLUG [BASE] [DIR]`: prints the worktree path and branch. Callers: `seating.sh:253`, `cli/stampede-headless.sh:138`.
+  - `worktree_salvage`, `worktree_prune SEAT SLUG [FORCE] [DIR]`, `worktree_reconcile`
+  - `worktree_is_locked`, `worktree_is_dirty`
+  - CLI: `provision`, `prune`, `reconcile`.
+
+## Invariants
+- **Arbiter**
+  - Only the gated sha is merged, never the branch tip. The integration ref moves only by a compare-and-swap (CAS) `update-ref REF new I0`. A failed CAS sets the row to `retry` [arbiter.sh:_arb_integrate].
+  - A merge conflict is aborted and the row marked `conflict`; the arbiter never resolves conflicts [arbiter.sh:_arb_integrate].
+  - The tree must still match the candidate after the gate.
+  - Suite rc 124–127, >=128, or the dash "cannot open" exit 2 is UNDETERMINED: the row stays queued. Any other non-zero rc is `integration_red` [arbiter.sh:_arb_integrate].
+  - When `TEST_CMD` is empty, `none` or `true`, the gate is skipped and the ref advances with no suite. Only `stampede arbiter` refuses this case [arbiter.sh:_arb_cmd_runnable].
+  - Drain refuses if the integration ref is missing and never creates it [arbiter.sh:arbiter_drain, ARB-SLUG-1].
+  - Only `conflict` and `integration_red` let a drain pass continue [arbiter.sh:arbiter_drain, ARB-DRAIN-1].
+  - A sha already queued under another ticket is refused. A newer sha for the same ticket marks older rows `superseded` [arbiter.sh:arbiter_enqueue, ARB-DUP-1].
+  - Queue writes take `queue.lock`, then write tmp and `mv` [arbiter.sh:_arb_queue_write].
+  - Promote needs `--confirm`, `PROMOTE_CONFIRM=1`, or a valid grant. Without a grant, it refuses from an agent pane [arbiter.sh:arbiter_promote, _arb_promote_pane_check].
+  - A local promote requires the root checkout on base, a clean tree, and base being an ancestor of the ref; it then runs `merge --ff-only` [arbiter.sh:arbiter_promote].
+- **Attention**
+  - A green event never dispatches; it returns `manual_arbiter`.
+  - A second RED pauses the ticket.
+  - A new-ticket dispatch requires a runnable `TEST_CMD`, `suite_gate` not false, and an idle seat with no lease [attention.py:Attention.event].
+  - State is written under `flock` with an atomic replace. A decision left in flight at startup is paused [attention.py:Attention._locked, _recover_inflight].
+- **Config**
+  - The TOML path and slug travel as argv. Values are `shlex.quote`d [config.sh:config_dump_env].
+  - It rejects a bad `attention.mode`, a boolean field that is not a real boolean, integer fields below 1, an empty `kinds` list, `default_kind != kinds[0]`, and `worktree=true` on looper or pm unless `bounded_looper` is set [config.sh:config_dump_env].
+  - `config_get` puts its key path into the Python source; it is not argv-safe [config.sh:config_get].
+- **Gate execution (`common.sh`)**
+  - `gate_exec` runs the suite under `env -i` with an allowlist: `PATH`, `HOME`, `CI=true`, `TMPDIR` and the profile's toolchain variables [common.sh:gate_exec, _gate_toolchain_pairs].
+  - It returns 125 when no time limit can be resolved.
+  - An explicit `TIMEOUT_BIN` or `PYTHON_BIN` that does not work is a hard error and is never overridden [common.sh:resolve_timeout; pyenv.sh:resolve_python].
+  - `slugify` output matches `^[a-z][a-z0-9_-]*$` and is at most 16 characters [common.sh:slugify].
+- **Profile**
+  - `ensure_profile` returns 1 when `REPO` or `TEST_CMD` is unresolved and it is not running interactively on a tty [profile.sh:ensure_profile].
+  - `""`, `none` and `true` are never runnable test commands [profile.sh:test_cmd_is_runnable].
+- **Partition and leases**
+  - `owns:` must be one comma-separated line. Absolute paths, `..`, and a YAML list are rejected [partition.sh:owns_normalize, partition_check].
+  - A ticket with no `owns:` runs exclusively (rc 2).
+  - When an overlap cannot be decided, it counts as a conflict.
+  - `lease_acquire` runs the same active-conflict check as `partition_check`, so a BLOCKED verdict cannot be bypassed [partition.sh:_partition_active_conflicts].
+  - `leases.json` is written under `leases.lock` with tmp + mv.
+- **Tickets**
+  - Headless mode accepts only `backlog` and `queued` status.
+  - Assignee `human` is never dispatchable.
+  - A missing or unknown blocker counts as open [tickets.py:MODE_INTAKE, _assignee_reason, _open_blockers].
+- **Worktrees**
+  - `worktree_provision` never uses `-B`. It adopts an existing branch with unmerged commits only when `WORKTREE_ADOPT_BRANCHES=1` [worktree.sh:worktree_provision].
+  - `worktree_prune` refuses the root checkout. It runs `worktree remove --force` only after `worktree_salvage` has committed the final state. The branch survives [worktree.sh:worktree_prune].
+  - `worktree_salvage` refuses when the worktree holds git-ignored files [worktree.sh:worktree_salvage].
+- **Seating**
+  - Seating order is: registration query, then `worktree_provision`, then `split_pane` at the seat cwd, then `providers_start_agent`, then the brief, then the ledger line [seating.sh:seat_boot].
+  - A `query-failed` registration aborts and never respawns.
+  - The model setting travels only with the primary kind.
+  - The anchor pane is never closed [seating.sh:recycle_seat_pane].
+- **Teardown (`lifecycle.sh`)**
+  - The workspace is found only by exact physical-cwd match, never by label [lifecycle.sh:find_workspace_by_cwd].
+  - `swarm_down` asks before closing unless `-y` is given, takes a snapshot before closing any pane, and retires only worktrees under `.herdr-swarm/worktrees/` [lifecycle.sh:swarm_down, _swarm_retire_worktrees].
+- **Review loop**
+  - It authorizes the reviewer before any transition: the reviewer must not be the implementer and must match the assigned sha and round. Otherwise it emits `ALERT_INVALID` [lifecycle.sh:review_loop_on_review_verdict].
+- **Headless**
+  - `headless_spawn` refuses to run without a time limit, refuses a double spawn on a live pidfile, and accepts only the kinds opencode, claude and agy [headless.sh:headless_spawn].
+- **Quota**
+  - `quota_gate` does not fail closed: `unknown` means no signal and returns 0 [quota.sh:quota_gate].
+- **Gh sync**
+  - It runs as a dry run unless `--apply` is given, and exits 1 if `gh` is missing or not authenticated [gh_sync.sh].
+- **Mirror**
+  - It refuses if Herdr's tab, pane and folder data disagree or the workspace is already mirrored. It never runs a close command [mirror.sh:MIRROR_READ_JQ, mirror_check_app, mirror_build_fail].
+- **Standby**
+  - It takes over only when `orchestrator.lock` is free and quota is exhausted (or `--force` is given) [standby.sh:standby_up].
+
+## Side Effects
+- **`.herdr-swarm/` state files**
+  - `integration.jsonl`, `queue.lock`, `arbiter.lock`, `promote-grant.json`, `gate-logs/`, `gate-tmp/`, and appends to `session-verdicts.jsonl` [arbiter.sh].
+  - `leases.json`, `leases.lock`, `owns-violations.jsonl` [partition.sh].
+  - `attention.json`, `*.log`, `looper-usage.jsonl` [attention.py].
+  - `reviews.json`, `snapshots/`, and `rm -rf channel/` [lifecycle.sh].
+  - `pids/`, `logs/`, `dead-letter.jsonl` [headless.sh].
+  - `profile.env` [profile.sh].
+  - `briefs/` [briefs.sh].
+  - `quota-banner-seen.json` [quota.sh].
+  - `orchestrator.lock` [standby.sh].
+  - `traces/<session>.jsonl` [telemetry.py:log_event].
+  - `telemetry-session` [common.sh].
+- **Git**
+  - Integration worktree, `merge --no-ff`, CAS `update-ref`, `merge --ff-only`, and `push` [arbiter.sh].
+  - `worktree add`, `lock`, `unlock`, `remove --force`, salvage commits, `<branch>-checkpoint-<ts>` branches, and `.herdr-swarm/salvage/` [worktree.sh].
+  - Appends to `info/exclude` [providers.sh, setup.py].
+- **Herdr**
+  - Pane split and close, tab create, `agent start`, `agent prompt`, `agent read` and `agent wait`, workspace close, and notifications [layout_engine.sh, seating.sh, providers.sh, briefs.sh, lifecycle.sh, standby.sh, quota.sh].
+  - `herdr-app` and `hc` create Herdr.app spaces [mirror.sh].
+- **Network**
+  - `gh issue list`, `create`, `close` and `reopen` [gh_sync.sh, attention.py].
+  - `gh pr create` [arbiter.sh].
+  - `curl` to the OpenRouter credits API [quota.sh].
+- **Processes**
+  - The suite is run under `timeout` or `gate_timeout.py` [common.sh].
+  - Vendor CLIs (`claude`, `opencode`, `agy`) run in the background [headless.sh, attention.py:ask].
+  - Provider `--version` probes [providers.sh].
+  - `loop-bot-herd.sh dispatch` [attention.py].
+- **Files in the target repo**
+  - `swarm.config.toml`, `.bak` copies, and the launcher (`yeehaw.sh`) [setup.py].
+  - `maps/tickets/*.md` frontmatter, rewritten in place and not atomically [gh_sync.sh:update_frontmatter].
+  - `.opencode/opencode.json` and `opencode.jsonc` [providers.sh].
+- **Sourcing**
+  - Most shell libs run `set -euo pipefail` in the calling shell. `common.sh`, `config.sh` and `briefs.sh` also call `resolve_python` when sourced.
+
+## Verification
+- Run: `make test`
