@@ -4,7 +4,7 @@ title: "Make the CI check required on main, and close the map"
 type: wayfinder:task
 status: backlog
 assignee: human
-blocked_by: VERDICT-2, VERDICT-3, VERDICT-4, VERDICT-5, VERDICT-6, VERDICT-7, VERDICT-8, VERDICT-9, VERDICT-10, VERDICT-11, VERDICT-12, ELIG-2, ELIG-3
+blocked_by: VERDICT-2, VERDICT-3, VERDICT-4, VERDICT-5, VERDICT-6, VERDICT-7, VERDICT-8, VERDICT-9, VERDICT-10, VERDICT-11, VERDICT-12, VERDICT-14, ELIG-2, ELIG-3
 parent: maps/verdict-trust.md
 ---
 
@@ -28,7 +28,7 @@ Decided with the driver on 2026-12-08: make the check required only once macOS l
 
 1. Every other ticket on the map is resolved with receipts.
 2. Five consecutive CI runs, on pull requests or on `main`, have a macOS leg that ran (`runner_id` is non-zero). The resolution lists the run ids.
-3. The ruleset `prot` on `main` requires `make check (macos-latest)` and `make check (ubuntu-latest)`. The resolution records the output of `gh api repos/HinchK/stampede/rules/branches/main` before and after.
+3. The ruleset `prot` on `main` requires `make check (macos-latest)` and `make check (ubuntu-latest)`, and the automation gate from [VERDICT-14](verdict-14-mechanical-gate-for-automation-prs.md) once it exists. The resolution records the output of `gh api repos/HinchK/stampede/rules/branches/main` before and after.
 4. A probe: a draft pull request with one leg cancelled or failed cannot be merged through GitHub. The probe is closed afterwards.
 5. `STATE.md` gets a checkpoint block for this map: the destination achieved, a receipt per ticket, the suite count, the next map. The map's "Decisions so far" has one line per ticket. The two glossary terms are in `CONTEXT.md`.
 

@@ -29,9 +29,10 @@ Blocked, in the order they open up:
 - [ ] [VERDICT-11](tickets/verdict-11-fail-closed-branches-get-teeth.md) — teeth for the supervisor's fail-closed branches; the unlocked-worktree rule (after VERDICT-8)
 - [ ] [VERDICT-10](tickets/verdict-10-locks-through-the-reaper-key-off-argv.md) — every lock through the guarded reaper; the key off the command line (after VERDICT-6, VERDICT-7, ELIG-2)
 - [ ] [VERDICT-12](tickets/verdict-12-docs-remainder.md) — the documentation remainder (after VERDICT-1, VERDICT-4, VERDICT-6, VERDICT-9)
+- [ ] [VERDICT-14](tickets/verdict-14-mechanical-gate-for-automation-prs.md) — a machine checks automation pull requests for shell changes that are not comments or usage text (after VERDICT-4)
 - [ ] [VERDICT-13](tickets/verdict-13-ci-required-on-main.md) — human: CI required on `main`; close the map (after every other ticket)
 
-15 tickets: 1 resolved, 2 takeable, 12 blocked. Two are the driver's (VERDICT-1, resolved; VERDICT-13, last). ELIG-2 and ELIG-3 were re-parented here from [Ticket Eligibility](ticket-eligibility.md), ids stable.
+16 tickets: 1 resolved, 2 takeable, 13 blocked. Two are the driver's (VERDICT-1, resolved; VERDICT-13, last). ELIG-2 and ELIG-3 were re-parented here from [Ticket Eligibility](ticket-eligibility.md), ids stable.
 
 Order: the Cursor stack and the recovered work go first, because both edit `loop-bot-herd.sh`, which four later tickets also need. Then VERDICT-4, because it owns `tests/` and every later ticket's seeded-regression pair depends on the sentinel it installs; nothing that edits a suite starts before it integrates. After that the chain runs through the files: VERDICT-8 then ELIG-2 then VERDICT-11 on `loop-bot-herd.sh` and `tests/test_async_gate.sh`; ELIG-2 then VERDICT-6 then VERDICT-10 on `lib/partition.sh`; VERDICT-8 then VERDICT-9 on `tests/test_arbiter.sh`. VERDICT-3, VERDICT-5, VERDICT-7 and ELIG-3 have no further dependency and fill the gaps. The destination is reached when VERDICT-13 resolves.
 
@@ -45,7 +46,7 @@ Order: the Cursor stack and the recovered work go first, because both edit `loop
   - Line numbers in the tickets cite `main` at `5d13d85`. Re-grep after VERDICT-1 lands; the Cursor stack moves some of them.
   - `CHANGELOG.md` is edited by every code ticket and owned by none. Each appends one `[Unreleased]` bullet in its pull request. On a textual conflict, rebase and re-verdict. The precedent is the last wave, where seven of nine tickets left the changelog to the release pull request and one shipped unlisted; VERDICT-12 checks nothing is missing. A ticket that adds, renames or removes a public function in `lib/` also adds `docs/lib-guide.md` to its `owns:` and updates that file itself.
   - Human-only acts: merging, pushing, branch rules, pausing the Cursor automation (VERDICT-1, VERDICT-13).
-  - Automation pull requests: one stack at a time; documentation and usage text only; a behaviour change closes the pull request. VERDICT-12 writes this into `CONTRIBUTING.md`.
+  - Automation pull requests: one stack at a time; documentation and usage text only; a behaviour change closes the pull request. VERDICT-12 writes this into `CONTRIBUTING.md`; [VERDICT-14](tickets/verdict-14-mechanical-gate-for-automation-prs.md) gives it a mechanical check.
   - Automation pull requests chain branch to branch: each one's base is the previous one's branch, so merging the top one merges nothing into `main`. Read `baseRefName` before merging. To land a chain, retarget its top pull request to `main` and merge that; close the others by hand once their heads are in `main`. Learned on VERDICT-1, the hard way.
   - A CI leg cancelled as "not acquired by Runner of type hosted" is *unverified*. Re-run it before merging; do not read it as green or as a code failure.
   - A human task in progress without `owns:` holds the whole repository once VERDICT-6 lands, as ADR 0012 §E says. That is intended.
