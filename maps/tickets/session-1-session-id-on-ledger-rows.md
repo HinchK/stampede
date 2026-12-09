@@ -1,0 +1,40 @@
+---
+id: SESSION-1
+title: "Verdict and integration rows carry the telemetry session id, and each dispatch logs its prompt size"
+type: wayfinder:defect
+status: in_progress
+assignee: arch
+owns: lib/arbiter.sh, loop-bot-herd.sh, tests/test_arbiter.sh, tests/test_partition.sh
+parent: maps/verdict-trust.md
+---
+
+# SESSION-1: the session id on every ledger row
+
+## Intended Outcome
+
+Every verdict row and every `integration.jsonl` row carries the telemetry `session_id`, and each dispatch writes a `dispatch.prompt` event with its measured prompt size. A run's traces, verdicts and queue can then be joined on one key.
+
+## Background
+
+Before the fix, `_verdict_evidence` in `loop-bot-herd.sh` wrote the host, the pid and the gate-log hash, and `_arb_verdict_record` in `lib/arbiter.sh` wrote the same fields through `jq`. Neither carried the session, and the queue rows carried none. A ledger row could not be tied to the trace of the run that produced it.
+
+`telemetry_session_id STATE_DIR` (`lib/common.sh`) already minted or read `<state>/telemetry-session`. Nothing used it for ledger rows.
+
+The prompt size is measured in bytes, not characters, because the PTY buffer limit it stands in for is a byte limit.
+
+The fix was written on 2026-12-06, for the `army score` prompt-size proxy, and sat in a stash until 2026-12-08. It is landed by [VERDICT-2](verdict-2-land-recovered-drift-dedup-and-session.md) in one commit with [DRIFT-DEDUP-1](drift-dedup-1-stale-verdict-recorded-once.md). Their `owns:` overlap on `loop-bot-herd.sh` on purpose.
+
+## Done-Criteria
+
+1. Queue rows: `_arb_queue_write` adds `session_id` to each `record` row and each `enqueue` row. A caller-supplied `session_id` wins.
+2. Verdict rows: `_arb_verdict_record` adds `session_id`; the supervisor's `_verdict_evidence` adds it whenever `SESSION_ID` is set.
+3. `cmd_dispatch` logs a `dispatch.prompt` event carrying `prompt_bytes` for the dispatched ticket. When no ticket was passed, the name is read from the brief's frontmatter.
+4. Tests: `tests/test_arbiter.sh` 2e (the verdict rows and every integration row carry the id); `tests/test_partition.sh` 17a2 (the dispatch trace carries `prompt_bytes` and the id).
+5. One `[Unreleased]` bullet in `CHANGELOG.md`.
+
+## Verification Step
+
+```bash
+/bin/bash tests/test_arbiter.sh && /bin/bash tests/test_partition.sh
+make check
+```
