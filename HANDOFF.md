@@ -6,16 +6,18 @@
 
 ## Tasks
 
-- [ ] 1. `tests/helpers/sentinel.sh` (`suite_trap`, `suite_done`) + every EXIT-trap suite routed through it
-- [ ] 2. `tests/test_suite_sentinel.sh`: seeded pairs — planted abort → non-zero, `make test` names the suite
-- [ ] 3. Failure branch on every `[[ … ]] && ok` line that lacks one; mutation re-runs on `test_worktree.sh` salvage + adoption
-- [ ] 4. `timeout(1)` / `jq` / tomllib: fail once with the remedy (`test_cli.sh`, `test_async_gate.sh` headless, 8 SKIP suites); `CONTRIBUTING.md`
-- [ ] 5. `test_arbiter.sh` lock-recovery: kill the drain's whole tree incl. gate child; seeded pair
-- [ ] 6. `CHANGELOG.md` `[Unreleased]` bullet; `make check` green, counts ≥ baseline
+- [x] 1. `tests/helpers/sentinel.sh` (`suite_trap`, `suite_done`) + every EXIT-trap suite routed through it
+- [x] 2. `tests/test_suite_sentinel.sh`: seeded pairs — planted abort → non-zero, `make test` names the suite
+- [x] 3. Failure branch on every `[[ … ]] && ok` line that lacks one; mutation re-runs on `test_worktree.sh` salvage + adoption
+- [x] 4. `timeout(1)` / `jq` / tomllib: fail once with the remedy (`test_cli.sh`, `test_async_gate.sh` headless, 8 SKIP suites); `CONTRIBUTING.md`
+- [x] 5. `test_arbiter.sh` lock-recovery: kill the drain's whole tree incl. gate child; seeded pair
+- [ ] 6. `CHANGELOG.md` `[Unreleased]` bullet (done); `make check` green, counts ≥ baseline (NOT verified — the full run was stopped at the suspension)
 - [ ] 7. PR; CI green on both legs (macOS leg actually ran)
 
-**Current task:** 1
-**Next action if interrupted:** run the suite of the last ticked task, then continue at the first unticked box. Exact-path commits only.
+**Current task:** none — SUSPENDED 2026-12-09 with the Verdict Trust map, by the driver. Not pushed as a PR.
+**Next action on resume:** rebase on `main`, run `make check` under `/bin/bash` and compare per-suite counts with the baseline (expect arbiter 182, new `test_suite_sentinel` 10); then task 7. Exact-path commits only.
+
+Verified so far, each suite alone under `/bin/bash` 3.2: `test_suite_sentinel` 10/10, `test_arbiter` 182/182 three runs in a row with no gate left running, `test_tickets` 30/30, `make lint` clean. With `timeout`/`gtimeout` hidden: `test_cli` rc 1 (38 passed, 1 failed with the remedy), `test_async_gate` rc 1 (132 passed, 1 failed with the remedy). Planted unbound variable after `test_arbiter`'s trap: rc 1, "suite ABORTED before its summary". Whole-statement scan: 673 `&& ok` statements, 0 without a failure branch (the ticket's one-line grep still counts 110 because the `|| bad` sits on the next line).
 
 Note: `lib/preflight.sh` already has a `timeout` row (`pf_check_timeout`, `:121`), so criterion 4's preflight row needs no code.
 
