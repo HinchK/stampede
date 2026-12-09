@@ -176,6 +176,70 @@ check "#215 ungated verdict row carries the session_id too" \
 check "every integration.jsonl row carries the session_id" \
   'jq -e -s --arg s "$SESS_WANT" "length > 0 and all(.[]; .session_id == \$s)" "$Q" >/dev/null'
 
+# ── 2f. SESSION-1 after review: telemetry never gates a queue write ────────
+# The session id is metadata. When it cannot be minted (here: the session
+# file's path is a directory), an enqueue, a status rewrite and a verdict
+# record must all still succeed, and no row may carry an EMPTY session_id:
+# "" is neither absent nor a join key. Each call runs in a fresh bash under
+# the library's own `set -euo pipefail`, the way the drain calls it: a failed
+# mint inside the writer must not abort a write that never needed the id.
+ARB_LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/lib/arbiter.sh"
+git -C "$REPO" worktree add -q --detach "$TEST_DIR/w2f" main
+printf 'foxtrot\n' > "$TEST_DIR/w2f/foxtrot.txt"
+SHA_2F=$(commit_at "$TEST_DIR/w2f" "2f work")
+printf 'golf\n' > "$TEST_DIR/w2f/golf.txt"
+SHA_2G=$(commit_at "$TEST_DIR/w2f" "2g work")
+SESS_FILE="$REPO/.herdr-swarm/telemetry-session"
+mv "$SESS_FILE" "$TEST_DIR/telemetry-session.keep"
+mkdir "$SESS_FILE"
+rc_enq=$(bash -c 'source "$1"; arbiter_enqueue 2FM seat-a "$2"' _ "$ARB_LIB" "$SHA_2F" >/dev/null 2>&1; printf '%s' "$?")
+rc_st=$(bash -c 'source "$1"; _arb_set_status 2FM "$2" integration_red "{\"gate\":{\"failed_suite\":\"tests/x.sh\"}}"' _ "$ARB_LIB" "$SHA_2F" >/dev/null 2>&1; printf '%s' "$?")
+rc_vr=$(bash -c 'source "$1"; _arb_cfg; _arb_verdict_record 2FM seat-a "$2"' _ "$ARB_LIB" "$SHA_2F" >/dev/null 2>&1; printf '%s' "$?")
+rmdir "$SESS_FILE"; mv "$TEST_DIR/telemetry-session.keep" "$SESS_FILE"
+check "2f enqueue succeeds when the session id cannot be minted (rc=$rc_enq)" '[[ "$rc_enq" == 0 ]]'
+check "2f a status rewrite succeeds when the session id cannot be minted (rc=$rc_st)" '[[ "$rc_st" == 0 ]]'
+check "2f a verdict record succeeds when the session id cannot be minted (rc=$rc_vr)" '[[ "$rc_vr" == 0 ]]'
+cks 2FM integration_red "2f the RED integration outcome is on record despite the failed mint"
+check "2f no row anywhere carries an empty session_id" \
+  '! jq -e -s "any(.[]; .session_id == \"\")" "$Q" "$SV" >/dev/null'
+
+# ── 2g. SESSION-1: a caller-supplied session_id wins; a non-object row is refused
+_arb_queue_write record '{"ts":1,"ticket":"2G1","seat":"seat-a","sha":"'"$SHA_2F"'","status":"queued","session_id":"swarm-custom"}' >/dev/null
+check "2g record keeps a caller-supplied session_id" \
+  '[[ $(jq -r -s "[.[] | select((.ticket|tostring) == \"2G1\")] | .[0].session_id" "$Q") == "swarm-custom" ]]'
+_arb_queue_write enqueue '{"ts":2,"ticket":"2G2","seat":"seat-a","sha":"'"$SHA_2G"'","status":"queued","session_id":"swarm-custom"}' >/dev/null
+check "2g enqueue keeps a caller-supplied session_id" \
+  '[[ $(jq -r -s "[.[] | select((.ticket|tostring) == \"2G2\")] | .[0].session_id" "$Q") == "swarm-custom" ]]'
+Q_BEFORE=$(wc -l < "$Q" | tr -d ' ')
+_arb_queue_write record 'null' >/dev/null 2>&1 && rc_null=0 || rc_null=1
+check "2g a non-object row is refused (rc=$rc_null) and the queue is left as it was" \
+  '[[ "$rc_null" == 1 && $(wc -l < "$Q" | tr -d " ") == "$Q_BEFORE" ]]'
+
+# ── 2h. seeded pair: without the session_id the join key is absent ─────────
+# shellcheck disable=SC1091  # shared seeded-pair helper (SEEDED-1)
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/helpers/seed.sh"
+# Each half uses its own ticket and reads that ticket's LAST row, so the row
+# the healthy half wrote cannot satisfy the seeded half.
+sd2e_body='
+  _arb_cfg
+  _arb_verdict_record "$SD_T" seat-a "$SHA_A"
+  jq -e -s --arg t "$SD_T" "[.[] | select((.ticket|tostring) == \$t)] | .[-1] | (.session_id // \"none\") != \"none\"" "$SV" >/dev/null
+'
+SD_T=2ES
+if eval "$sd2e_body" >/dev/null 2>&1; then ok "2h healthy half: the verdict row carries the session id"
+else bad "2h healthy half: no session id on a healthy verdict row"; fi
+SD_T=2ET
+if with_seeded_defect _arb_verdict_record 's/{session_id: \$sid}/{}/' "$sd2e_body"; then
+  ok "2h seeded half: without the field the join key is absent (teeth proven)"
+else
+  bad "2h seeded half: the session id survived the seed, or the seed rotted"
+fi
+unset SD_T
+
+# 2f to 2h leave the ledgers as the later sections expect them.
+jq -c 'select(((.ticket | tostring) | test("^2(FM|G[12])$")) | not)' "$Q" > "$Q.tmp" && mv "$Q.tmp" "$Q"
+jq -c 'select(((.ticket | tostring) | test("^2(FM|E[ST])$")) | not)' "$SV" > "$SV.tmp" && mv "$SV.tmp" "$SV"
+
 # legacy rows without the fields keep parsing (HASH-1 backward compat)
 printf '{"ts": 1, "ticket": "LEG-1", "sha": "deadbeef", "seat": "s-old", "suite": "green", "exit_code": 0}\n' >> "$SV"
 check "legacy row without evidence fields reads clean via // empty" \
