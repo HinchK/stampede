@@ -314,6 +314,39 @@ else
   sup_bad 17a "dispatch of disjoint ticket blocked"
 fi
 
+# 17a2: SESSION-1 — the dispatch is traced with its measured prompt size and
+# the session id, so `army score` can report prompt_bytes.
+D16_LINE=$(grep -m1 "^agent prompt arch-1-x " "$PROMPTS" || true)
+D16_BYTES=$(printf '%s' "${D16_LINE#agent prompt arch-1-x }" | LC_ALL=C wc -c | tr -d ' ')
+if jq -e -s --argjson n "$D16_BYTES" --arg sid "$(cat "$STATE/telemetry-session")" \
+     'any(.[]; .event_type == "dispatch.prompt" and .agent == "arch-1-x" and .ticket_num == "DOG16-A"
+        and .session_id == $sid and .payload.prompt_bytes == $n and $n > 0)' \
+     "$STATE"/traces/*.jsonl > /dev/null 2>&1; then
+  sup_ok 17a2 "dispatch trace carries prompt_bytes ($D16_BYTES) and the session id"
+else
+  sup_bad 17a2 "no dispatch.prompt trace with prompt_bytes=$D16_BYTES"
+fi
+
+# 17a3/17a4: seeded pair for 17a2. The dispatch trace exists only because
+# _sup_prompt_bytes logs it. Seed: the call becomes a no-op, so neither the
+# prompt size nor the session id ever reaches the trace. "abc" is 3 bytes.
+# shellcheck disable=SC1091  # shared seeded-pair helper (SEEDED-1)
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/helpers/seed.sh"
+sd17_body='
+  _sup_prompt_bytes arch-1-x "$SD_T" "abc"
+  jq -e -s "any(.[]; .event_type == \"dispatch.prompt\" and .agent == \"arch-1-x\" and .ticket_num == \"$SD_T\" and .payload.prompt_bytes == 3)" "$STATE"/traces/*.jsonl >/dev/null
+'
+SD_T=SEED-17H
+if eval "$sd17_body" >/dev/null 2>&1; then sup_ok 17a3 "healthy half: a dispatch trace carries the measured prompt_bytes"
+else sup_bad 17a3 "healthy half: no trace for a direct _sup_prompt_bytes call"; fi
+SD_T=SEED-17S
+if with_seeded_defect _sup_prompt_bytes 's/^    local n;$/    return 0; local n;/' "$sd17_body"; then
+  sup_ok 17a4 "seeded half: with the trace call neutralised no dispatch.prompt event is written"
+else
+  sup_bad 17a4 "a trace was written despite the no-op seed: no teeth, or the seed rotted"
+fi
+unset SD_T
+
 # 17b: overlapping ticket blocked fail-closed — holder named, nothing sent
 grc=0; BLK=$(dispatch_partition_guard arch-2-x "$D16_B" 2>&1) || grc=$?
 n0=$(prompts_n)

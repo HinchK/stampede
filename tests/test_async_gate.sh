@@ -19,6 +19,14 @@ PASS=0
 FAIL=0
 
 cleanup() {
+  local rc=$?
+  # On a failing exit, show what the section 22 harvests said. They are called
+  # bare, so a set -e death inside them is this suite's failure mode, and
+  # their stderr would otherwise vanish with the scratch directory.
+  if (( rc != 0 )) && [[ -s "${TEST_DIR:-}/h22.err" ]]; then
+    printf '--- tests/test_async_gate.sh: stderr of the section 22 harvests ---\n' >&2
+    cat "$TEST_DIR/h22.err" >&2
+  fi
   # kill any gate jobs still running so the scratch repo can be removed
   local j pid
   for j in "$GATES"/*.job; do
@@ -172,6 +180,9 @@ jq -e '(.host | type == "string" and length > 0) and (.pid | type == "number")' 
 [[ "$(jq -r '.pid' <<<"$ROW301")" == "$$" ]] \
   && assert_ok 1f4 "pid is the supervising process" \
   || assert_bad 1f4 "pid: $(jq -r '.pid' <<<"$ROW301") vs $$"
+jq -e --arg s "$SESSION_ID" '.session_id == $s' <<<"$ROW301" >/dev/null \
+  && assert_ok 1f6 "SESSION-1: the supervisor's reaped row carries the telemetry session id" \
+  || assert_bad 1f6 "row session_id: $(jq -r '.session_id // "none"' <<<"$ROW301")"
 ROW302=$(jq -c -s '[.[] | select((.ticket | tostring) == "302")] | .[0]' "$LOG")
 EXPECT_302_SHA=$(shasum -a 256 "$STATE/gate-logs/seat-b-${SHA_B:0:7}.log" | awk '{print $1}')
 [[ "$(jq -r '.gate_log_sha256 // "none"' <<<"$ROW302")" == "$EXPECT_302_SHA" ]] \
@@ -847,6 +858,9 @@ herdr() {
   fi
   if [[ "${1:-}" == "agent" && "${2:-}" == "prompt" ]]; then
     printf '%s :: %s\n' "$3" "$4" >> "$PROMPTS"
+    # A test may demand that the next prompt be lost (section 22h): it is
+    # logged as attempted, and reported as not delivered.
+    if [[ -n "${PROMPT_FAIL_ONCE:-}" ]]; then unset PROMPT_FAIL_ONCE; return 1; fi
   fi
   return 0
 }
@@ -996,8 +1010,10 @@ unset CONFIG_REVIEW_LOOP
 
 # ── 19: arbiter hand-backs reach the worker (audit #9) ─────────────────────
 # The drain records conflict/integration_red in its own process; the seat was
-# never told. Capture worker_feedback instead of typing into a PTY.
+# never told. Capture worker_feedback instead of typing into a PTY. The real
+# function is restored afterwards: later sections (22) exercise it.
 HB_OUT="$TEST_DIR/handback.txt"
+WF_ORIG=$(declare -f worker_feedback)
 worker_feedback() { printf '%s|%s|%s|%s\n' "$1" "$2" "$4" "$5" >> "$HB_OUT"; }
 : > "$HB_OUT"; : > "$STATE/handback-notified"
 cat > "$Q" <<'HBQ'
@@ -1027,7 +1043,7 @@ expect 19e "$(grep -c 'HB-3' "$HB_OUT" || true)" 0 "integrated record is not han
 # Idempotent: a 30s poll must not re-prompt the same hand-back forever.
 arbiter_handback_feedback
 expect 19f "$(wc -l < "$HB_OUT" | tr -d ' ')" 2 "second pass re-prompts nothing"
-unset -f worker_feedback
+eval "$WF_ORIG"          # restore the real worker_feedback: section 22 exercises it
 
 # ── 20: skipped and base_red stay judged on the next poll ──────────────────
 GATE_CONCURRENCY=0
@@ -1170,6 +1186,119 @@ grep -q 'PROFILE_ENV="\$PROFILE_ENV"' "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." 
   || assert_bad 21f "the drain invocation does not pass PROFILE_ENV"
 
 export PATH="$G21_REAL_PATH"
+export CONFIG_REVIEW_LOOP="$G21_REAL_LOOP"
+
+# ── 22: DRIFT-DEDUP-1 — a stale anchor still in the pane is recorded once ──
+# The harvest re-reads each pane every poll, so a STALE verdict line that
+# stays visible used to append a new stale row (and a new worker nudge) on
+# every pass — 109 rows for 2 tickets in a live ledger. One drift row per
+# (ticket, sha, kind) once the nudge is delivered; once the tree is clean the
+# same sha must still gate. harvest_verdicts is called bare, the way `once`
+# calls it (cmd_once): a set -e death inside the harvest fails this suite
+# instead of being tolerated. The herdr stub in effect logs every
+# `agent prompt` as "<seat> :: <message>", which is what 22d and 22h count.
+GATE_CONCURRENCY=0   # inline gate: verdict rows are synchronous (section 21e leaves it at 0; pin it)
+G22_WT="$WTA"
+G22_SHA=$(git -C "$G22_WT" rev-parse HEAD)
+printf 'stray\n' > "$G22_WT/stray22.txt"
+: > "$PROMPTS"
+VERDICT_A="ARCH DONE #S22 $G22_SHA"; VERDICT_B=""
+harvest_verdicts > /dev/null 2>>"$TEST_DIR/h22.err"
+harvest_verdicts > /dev/null 2>>"$TEST_DIR/h22.err"
+harvest_verdicts > /dev/null 2>>"$TEST_DIR/h22.err"
+G22_ROWS=$(jq -r -s '[.[] | select((.ticket | tostring) == "S22")] | length' "$LOG")
+expect 22a "$G22_ROWS" 1 "three passes over one stale anchor append exactly one row"
+expect 22b "$(last_suite_of S22)" stale "the single row is the stale drift record"
+expect 22d "$(grep -c '^seat-a :: LOOP-BOT: verdict for #S22 ' "$PROMPTS" || true)" 1 "the worker is nudged exactly once, not once per pass"
+rm -f "$G22_WT/stray22.txt"
+harvest_verdicts > /dev/null 2>>"$TEST_DIR/h22.err"
+reap_until S22 green 15
+expect 22c "$(last_suite_of S22)" green "a cleaned-up tree at the same sha is gated, not suppressed"
+
+# [22h] "recorded once AND fed back once": a nudge that is lost (the prompt
+# fails) is recorded undelivered and retried on the next pass, until it is
+# delivered. Before this, the row was written first and the skip keyed on
+# the row, so one lost prompt meant the worker was never told.
+G22H_SHA=$(git -C "$WTA" rev-parse HEAD)
+printf 'stray\n' > "$WTA/stray22h.txt"
+: > "$PROMPTS"; PROMPT_FAIL_ONCE=1
+VERDICT_A="ARCH DONE #S22H $G22H_SHA"; VERDICT_B=""
+harvest_verdicts > /dev/null 2>>"$TEST_DIR/h22.err"
+harvest_verdicts > /dev/null 2>>"$TEST_DIR/h22.err"
+harvest_verdicts > /dev/null 2>>"$TEST_DIR/h22.err"
+rm -f "$WTA/stray22h.txt"
+VERDICT_A=""
+expect 22h1 "$(jq -r -s '[.[] | select((.ticket | tostring) == "S22H")] | length' "$LOG")" 2 "a lost nudge is recorded undelivered, then retried: two rows, not one, not three"
+expect 22h2 "$(grep -c '^seat-a :: LOOP-BOT: verdict for #S22H ' "$PROMPTS" || true)" 2 "the nudge was attempted twice: once lost, once delivered"
+expect 22h3 "$(jq -r -s '[.[] | select((.ticket | tostring) == "S22H")] | map(.notified) | join(",")' "$LOG")" "false,true" "each row says whether its nudge was delivered"
+
+# [22g] seeded pair, pane mode: with the skip neutralised, three passes
+# append three rows. (The seed also nudges three times; only rows are counted.)
+sd22_body='
+  printf "stray\n" > "$WTA/stray22s.txt"
+  G22S=$(git -C "$WTA" rev-parse HEAD); VERDICT_A="ARCH DONE #S22S $G22S"; VERDICT_B=""
+  harvest_verdicts >/dev/null 2>&1; harvest_verdicts >/dev/null 2>&1; harvest_verdicts >/dev/null 2>&1
+  rm -f "$WTA/stray22s.txt"
+  [[ $(jq -r -s "[.[] | select((.ticket|tostring) == \"S22S\")] | length" "$LOG") == 1 ]]
+'
+if with_seeded_defect harvest_verdicts 's/_drift_already_recorded "\$ticket" "\$sha" stale && continue/true/' "$sd22_body"; then
+  assert_ok 22g "seeded half: with the skip neutralised, three passes append three rows"
+else
+  assert_bad 22g "one row despite a dead skip: no teeth, or the seed rotted"
+fi
+VERDICT_A=""
+
+# [22e/22f] seeded pair, headless: the attempt ceiling can only count a stale
+# re-verdict because the skip short-circuits in headless mode (one row per
+# attempt). Each half uses its own ticket. The two variables are put back to
+# their prior values after each half, the way section 21 does with G21_REAL_LOOP.
+sd22h_body='
+  export HEADLESS_MODE=1 CONFIG_HEADLESS_MAX_ATTEMPTS=2
+  G22HS=$(git -C "$WTA" rev-parse HEAD)
+  printf "stray\n" > "$WTA/stray22hs.txt"
+  printf "ARCH DONE #%s %s\n" "$SD_T" "$G22HS" > "$STATE/logs/seat-a.log"
+  harvest_verdicts >/dev/null 2>&1
+  printf "ARCH DONE #%s %s\n" "$SD_T" "$G22HS" > "$STATE/logs/seat-a.log"
+  harvest_verdicts >/dev/null 2>&1
+  rm -f "$WTA/stray22hs.txt"
+  headless_attempt_count "$SD_T" "$LOG" | grep -qx 2
+'
+G22_HL_WAS="${HEADLESS_MODE-__unset__}"; G22_HMA_WAS="${CONFIG_HEADLESS_MAX_ATTEMPTS-__unset__}"
+restore_var() { if [[ "$2" == __unset__ ]]; then unset "$1"; else export "$1=$2"; fi; }
+SD_T=S22H0
+if eval "$sd22h_body" >/dev/null 2>&1; then assert_ok 22e "healthy half: headless counts two stale passes"
+else assert_bad 22e "healthy half: the headless attempt count is not 2"; fi
+restore_var HEADLESS_MODE "$G22_HL_WAS"; restore_var CONFIG_HEADLESS_MAX_ATTEMPTS "$G22_HMA_WAS"
+SD_T=S22H1
+if with_seeded_defect _drift_already_recorded '/_headless_active && return 1/d' "$sd22h_body"; then
+  assert_ok 22f "seeded half: without the headless short-circuit the ceiling cannot count a stale re-verdict"
+else
+  assert_bad 22f "headless still counted 2 without the short-circuit: no teeth, or the seed rotted"
+fi
+restore_var HEADLESS_MODE "$G22_HL_WAS"; restore_var CONFIG_HEADLESS_MAX_ATTEMPTS "$G22_HMA_WAS"
+unset SD_T
+
+# [1f7/1f8] seeded pair for 1f6: the supervisor's own verdict rows carry the
+# session id only because _verdict_evidence writes it.
+sd1f_body='
+  export CONFIG_REVIEW_LOOP=0
+  SD_1F=$(git -C "$WTA" rev-parse HEAD)
+  VERDICT_A="ARCH DONE #$SD_T $SD_1F"; VERDICT_B=""
+  harvest_verdicts >/dev/null 2>&1
+  reap_until "$SD_T" green 15
+  jq -e -s --arg t "$SD_T" --arg s "$SESSION_ID" "[.[] | select((.ticket|tostring) == \$t)] | .[0] | .session_id == \$s" "$LOG" >/dev/null
+'
+SD_T=1FR
+if eval "$sd1f_body" >/dev/null 2>&1; then assert_ok 1f7 "healthy half: a reaped green row carries the supervisor's session id"
+else assert_bad 1f7 "healthy half: the reaped row has no session id"; fi
+SD_T=1FS
+if with_seeded_defect _verdict_evidence 's/^    \[\[ -z "\${SESSION_ID:-}" \]\] || frag+=.*$/    :/' "$sd1f_body"; then
+  assert_ok 1f8 "seeded half: without the session_id line the reaped row loses its join key"
+else
+  assert_bad 1f8 "the reaped row kept its session id despite the seed: no teeth, or the seed rotted"
+fi
+unset SD_T
+VERDICT_A=""
 export CONFIG_REVIEW_LOOP="$G21_REAL_LOOP"
 
 # ── summary ────────────────────────────────────────────────────────────────

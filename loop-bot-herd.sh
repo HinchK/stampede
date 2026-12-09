@@ -54,6 +54,8 @@ source "$SCRIPT_DIR/lib/common.sh"
 _verdict_evidence() { # [GATE_LOG] → JSON fragment for the row tail
   local frag="" d
   frag="\"host\": \"$(evidence_host)\", \"pid\": $$"
+  # SESSION-1: bind the row to the telemetry session so `army score` can join it.
+  [[ -z "${SESSION_ID:-}" ]] || frag+=", \"session_id\": \"${SESSION_ID}\""
   if [[ -n "${1:-}" ]]; then
     d=$(evidence_sha256 "$1") || d=""
     [[ -n "$d" ]] && frag+=", \"gate_log_sha256\": \"$d\""
@@ -812,16 +814,20 @@ _headless_notice() { # MESSAGE
 }
 
 looper_notice() { # MESSAGE — pane: herdr prompt · headless: durable log
+  # NOTICE_DELIVERED reports whether the message reached the looper (pane,
+  # worklog or durable log). The return status is unchanged: 0.
+  NOTICE_DELIVERED=0
   if _headless_active; then
-    _headless_notice "$1"
+    _headless_notice "$1" && NOTICE_DELIVERED=1
     return 0
   fi
   if [[ "${CONFIG_BOUNDED_LOOPER:-0}" == 1 ]]; then
     mkdir -p "$STATE_DIR"
-    printf '[%s] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$1" >> "$STATE_DIR/worklog.log"
+    printf '[%s] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$1" >> "$STATE_DIR/worklog.log" && NOTICE_DELIVERED=1
     return 0
   fi
-  herdr agent prompt "${SEAT_NAME_looper:-looper}" "$1" >/dev/null 2>&1 || warn "herdr agent prompt to ${SEAT_NAME_looper:-looper} failed (rc=$?) — message NOT delivered"
+  if herdr agent prompt "${SEAT_NAME_looper:-looper}" "$1" >/dev/null 2>&1; then NOTICE_DELIVERED=1
+  else warn "herdr agent prompt to ${SEAT_NAME_looper:-looper} failed (rc=$?) — message NOT delivered"; fi
 }
 
 attention_event() { # KIND TICKET EVIDENCE [SEAT]
@@ -852,15 +858,21 @@ _headless_seat_field() { # SEAT FIELD
 # headless mode spawns a critique turn carrying the same message as a brief
 # file pointer (the ADR 0003 rule: pointers, never inlined documents).
 worker_feedback() { # SEAT TICKET SHA TAG MESSAGE
+  # FEEDBACK_DELIVERED reports whether the message reached the worker (a
+  # prompt, an attention event or a spawned critique turn). The return status
+  # is unchanged: 0. The harvest's drift rows record it (DRIFT-DEDUP-1), so a
+  # nudge that was lost is retried instead of being skipped as "already sent".
   local seat="$1" ticket="$2" sha="$3" tag="$4" msg="$5"
+  FEEDBACK_DELIVERED=0
   if ! _headless_active; then
     if [[ "${CONFIG_BOUNDED_LOOPER:-0}" == 1 ]]; then
       case "$tag" in
-        red) attention_event red "$ticket" "$msg" "$seat" || true; return 0 ;;
-        invalidated|stale|blocked) attention_event blocked "$ticket" "$msg" "$seat" || true; return 0 ;;
+        red) attention_event red "$ticket" "$msg" "$seat" && FEEDBACK_DELIVERED=1; return 0 ;;
+        invalidated|stale|blocked) attention_event blocked "$ticket" "$msg" "$seat" && FEEDBACK_DELIVERED=1; return 0 ;;
       esac
     fi
-    herdr agent prompt "$seat" "$msg" >/dev/null 2>&1 || warn "herdr agent prompt to $seat failed (rc=$?) — message NOT delivered"
+    if herdr agent prompt "$seat" "$msg" >/dev/null 2>&1; then FEEDBACK_DELIVERED=1
+    else warn "herdr agent prompt to $seat failed (rc=$?) — message NOT delivered"; fi
     return 0
   fi
   local wt kind brief
@@ -868,7 +880,7 @@ worker_feedback() { # SEAT TICKET SHA TAG MESSAGE
   kind=$(_headless_seat_field "$seat" kind)
   if [[ -z "$wt" || ! -d "$wt" ]]; then
     warn "headless feedback for $seat: no worktree in ledger — notice logged only"
-    _headless_notice "$msg"
+    _headless_notice "$msg" && FEEDBACK_DELIVERED=1
     return 0
   fi
   case "$kind" in opencode|claude|agy) ;; *) kind="opencode" ;; esac
@@ -882,9 +894,10 @@ worker_feedback() { # SEAT TICKET SHA TAG MESSAGE
   } > "$brief"
   if headless_spawn "$seat" "$brief" "$wt" "$kind" >>"${STATE_DIR}/headless-notices.log" 2>&1; then
     ok "headless: critique turn spawned for $seat — $(basename "$brief")"
+    FEEDBACK_DELIVERED=1
   else
     warn "headless: critique spawn refused for $seat (still running?) — notice logged"
-    _headless_notice "$msg"
+    _headless_notice "$msg" && FEEDBACK_DELIVERED=1
   fi
 }
 
@@ -924,6 +937,28 @@ _ticket_reopened() { # TICKET → rc 0 = a re-verdict is expected
   jq -e -s --arg t "$1" '[.[] | select((.ticket | tostring) == $t)] | last
     | .status == "conflict" or .status == "integration_red"' \
     "${STATE_DIR}/integration.jsonl" >/dev/null 2>&1
+}
+
+# _delivered_json 0|1 → the JSON literal false or true, for a row's "notified"
+# field. A boolean, never 0 or 1: the skip below reads it with `!= false`.
+_delivered_json() { if [[ "${1:-0}" == 1 ]]; then printf 'true'; else printf 'false'; fi; }
+
+# DRIFT-DEDUP-1: the harvest re-reads every pane each poll, so a drift verdict
+# (stale / unresolvable) whose anchor line stays visible would append a fresh
+# row and a fresh worker nudge on every pass. Drift is recorded once per
+# (ticket, sha, kind) ONCE ITS NUDGE WAS DELIVERED: rc 0 = the latest record
+# for that commit is this kind and it was delivered. A row whose nudge was
+# lost ("notified": false) does not count, so the next pass nudges again. A
+# cleaned-up re-verdict still gates, because the drift check above re-runs and
+# passes. Headless batches count each drift as a verdict attempt
+# (max_verdict_attempts), so they keep their one-row-per-attempt semantics.
+_drift_already_recorded() { # TICKET SHA KIND
+  _headless_active && return 1
+  [[ -f "$SESSION_LOG" ]] || return 1
+  jq -e -s --arg t "$1" --arg s "$2" --arg k "$3" \
+    '[.[] | select((.ticket | tostring) == $t and .sha == $s)] | last
+     | .suite == $k and (.notified | . != false)' \
+    "$SESSION_LOG" > /dev/null 2>&1
 }
 
 harvest_verdicts() {
@@ -992,9 +1027,12 @@ harvest_verdicts() {
       # Gate target resolution (ledger v2): isolated seats gate in their own
       # worktree; a missing/mismatched one is unresolvable, never root-gated.
       if ! resolve_seat_gate "$seat"; then
+        _drift_already_recorded "$ticket" "$sha" unresolvable && continue
         warn "verdict for #$ticket @ ${sha}: seat '$seat' gate unresolvable (isolated worktree missing or wrong branch) — NOT gated"
-        echo "{\"ts\": $ts, \"ticket\": \"$ticket\", \"sha\": \"$sha\", \"seat\": \"$seat\", \"suite\": \"unresolvable\", \"verdict\": $(jq -Rn --arg v "$verdict_line" '$v' ), $(_verdict_evidence)}" >> "$SESSION_LOG"
+        # Tell the looper first, then record whether it was told: an undelivered
+        # notice is retried on the next pass (_drift_already_recorded).
         looper_notice "LOOP-BOT: verdict for #$ticket @ ${sha} from $seat could not be resolved to a gate directory (worktree missing or on the wrong branch). Do NOT retire the ticket — human evaluation required."
+        echo "{\"ts\": $ts, \"ticket\": \"$ticket\", \"sha\": \"$sha\", \"seat\": \"$seat\", \"suite\": \"unresolvable\", \"verdict\": $(jq -Rn --arg v "$verdict_line" '$v' ), \"notified\": $(_delivered_json "${NOTICE_DELIVERED:-0}"), $(_verdict_evidence)}" >> "$SESSION_LOG"
         continue
       fi
       local gate_log_dir="${STATE_DIR}/gate-logs"
@@ -1002,13 +1040,23 @@ harvest_verdicts() {
       local gate_log="${gate_log_dir}/${seat}-${sha}.log"
       # Pre-condition drift: the tree must be exactly the verdict's commit.
       if ! gate_tree_matches "$GATE_DIR" "$sha"; then
+        _drift_already_recorded "$ticket" "$sha" stale && continue
         warn "verdict for #$ticket @ ${sha}: gate tree is STALE (HEAD moved or dirty/untracked files) — not gating"
-        echo "{\"ts\": $ts, \"ticket\": \"$ticket\", \"sha\": \"$sha\", \"seat\": \"$seat\", \"suite\": \"stale\", \"verdict\": $(jq -Rn --arg v "$verdict_line" '$v' ), $(_verdict_evidence)}" >> "$SESSION_LOG"
-        if _headless_ceiling_breached "$ticket"; then
-          _headless_deadletter "$ticket" "$sha" "gate tree stale (ceiling reached)"
-        else
-          worker_feedback "$seat" "$ticket" "$sha" stale "LOOP-BOT: verdict for #$ticket @ ${sha} rejected as STALE — the gate tree does not match that commit (uncommitted or untracked files, or HEAD moved). Commit your changes or remove stray files (no git stash), then re-verdict 'ARCH DONE #$ticket <new sha>'."
+        if _headless_active; then
+          # headless: the row comes first, because the attempt ceiling counts it
+          echo "{\"ts\": $ts, \"ticket\": \"$ticket\", \"sha\": \"$sha\", \"seat\": \"$seat\", \"suite\": \"stale\", \"verdict\": $(jq -Rn --arg v "$verdict_line" '$v' ), $(_verdict_evidence)}" >> "$SESSION_LOG"
+          if _headless_ceiling_breached "$ticket"; then
+            _headless_deadletter "$ticket" "$sha" "gate tree stale (ceiling reached)"
+          else
+            worker_feedback "$seat" "$ticket" "$sha" stale "LOOP-BOT: verdict for #$ticket @ ${sha} rejected as STALE — the gate tree does not match that commit (uncommitted or untracked files, or HEAD moved). Commit your changes or remove stray files (no git stash), then re-verdict 'ARCH DONE #$ticket <new sha>'."
+          fi
+          continue
         fi
+        # pane mode: nudge first, then record whether the nudge was delivered.
+        # A lost nudge is retried on the next pass instead of being skipped
+        # forever as "already recorded" (DRIFT-DEDUP-1).
+        worker_feedback "$seat" "$ticket" "$sha" stale "LOOP-BOT: verdict for #$ticket @ ${sha} rejected as STALE — the gate tree does not match that commit (uncommitted or untracked files, or HEAD moved). Commit your changes or remove stray files (no git stash), then re-verdict 'ARCH DONE #$ticket <new sha>'."
+        echo "{\"ts\": $ts, \"ticket\": \"$ticket\", \"sha\": \"$sha\", \"seat\": \"$seat\", \"suite\": \"stale\", \"verdict\": $(jq -Rn --arg v "$verdict_line" '$v' ), \"notified\": $(_delivered_json "${FEEDBACK_DELIVERED:-0}"), $(_verdict_evidence)}" >> "$SESSION_LOG"
         continue
       fi
       local suite_ok="skipped"
@@ -1211,6 +1259,16 @@ _sup_telemetry() { # EVENT AGENT TICKET SUMMARY — best-effort Ops stream event
     --trace-dir "${STATE_DIR}/traces" >/dev/null 2>&1 || true
 }
 
+# SESSION-1: measured prompt size per dispatch, for `army score`'s prompt_bytes
+# proxy. Bytes, not characters: the PTY buffer limit this guards is in bytes.
+_sup_prompt_bytes() { # AGENT TICKET PROMPT — best-effort Ops stream event
+  local n
+  n=$(printf '%s' "$3" | LC_ALL=C wc -c | tr -d ' ')
+  "$PYTHON_BIN" "$SCRIPT_DIR/lib/telemetry.py" log "$SESSION_ID" dispatch.prompt "$1" "$2" \
+    "$(jq -cn --argjson n "$n" '{summary: ("dispatch prompt " + ($n | tostring) + " bytes"), prompt_bytes: $n}')" \
+    --trace-dir "${STATE_DIR}/traces" >/dev/null 2>&1 || true
+}
+
 # _dispatch_resolve_ticket BRIEF_FILE [TICKET] → ticket file on stdout
 # rc 0 = resolved; rc 1 = no ticket identity. An explicitly named ticket that
 # resolves to no file is reported and failed (fail-closed at the caller).
@@ -1331,7 +1389,16 @@ cmd_dispatch() { # dispatch WORKER BRIEF_FILE [TICKET]
   fi
   nonce=$(date +%s)-$RANDOM
   out="$CHANNEL_DIR/${worker}-${nonce}.md"
-  herdr agent prompt "$worker" "BRIEF (file): $brief — read it with your file tools and execute. REPLY CHANNEL: write your complete response to $out and reply with only the path." >/dev/null
+  local prompt="BRIEF (file): $brief — read it with your file tools and execute. REPLY CHANNEL: write your complete response to $out and reply with only the path."
+  # Resolve the ticket name before the prompt goes out, so the trace cannot be
+  # lost to a resolution failure after delivery.
+  local tname="$ticket" tf=""
+  if [[ -z "$tname" ]] && tf=$(_dispatch_resolve_ticket "$brief" 2>/dev/null); then
+    tname=$(sed -nE 's/^id:[[:space:]]*(.+)$/\1/p' "$tf" | head -n1 | tr -d '"' || true)
+    [[ -n "$tname" ]] || tname=$(basename "$tf" .md)
+  fi
+  herdr agent prompt "$worker" "$prompt" >/dev/null
+  _sup_prompt_bytes "$worker" "${tname:--}" "$prompt"
   ok "dispatched $worker ← $(basename "$brief") ; channel: $out"
   note "poll: while [ ! -s $out ]; do sleep 5; done"
 }
