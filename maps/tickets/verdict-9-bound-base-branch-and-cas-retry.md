@@ -2,7 +2,7 @@
 id: VERDICT-9
 title: "The base branch is bound, and a CAS loser comes home"
 type: wayfinder:defect
-status: backlog
+status: paused
 assignee: arch
 blocked_by: VERDICT-8
 owns: lib/arbiter.sh, lib/profile.sh, lib/cli/stampede-arbiter.sh, lib/cli/stampede-autopilot.sh, lib/cli/stampede-headless.sh, scripts/worktree-sweep.sh, profile.env.example, docs/adr/0019-one-project-slug.md, tests/test_arbiter.sh
@@ -10,6 +10,8 @@ parent: maps/verdict-trust.md
 ---
 
 # VERDICT-9: a bound base, and a way home for `retry`
+
+> **Paused 2026-12-09** with the [Verdict Trust](../verdict-trust.md#suspended) map. `paused` is a parked status ([ADR 0020](../../docs/adr/0020-ticket-eligibility-and-status-categories.md)): nothing dispatches it and it holds no `owns:` paths. To resume, set `status: backlog`.
 
 ## Intended Outcome
 

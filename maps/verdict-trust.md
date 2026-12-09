@@ -1,19 +1,47 @@
 # Wayfinder Map: Verdict Trust
 
+> **Status: suspended 2026-12-09.** The driver (HinchK) suspended this map after VERDICT-2 landed. The destination below is unchanged and still wanted; no further ticket is dispatched until the map is resumed. See [Suspended](#suspended) for what is paused, where the unmerged work sits and how to resume.
+
 **Destination**: A green from `make check` and a `green` or `promoted` ledger row mean what they say on both platforms. Ticket eligibility is decided once, on every dispatch path. `down` never tears down unasked. And no pull request from the 2026-12-08 repository report is left open.
 
 **Origin**: the 2026-12-08 repository report (kept outside this repository as `stampede-CODEX-repo-report-2026-12-08.md` next to the repository root; each ticket repeats the evidence it needs), followed by three rounds of grilling with HinchK on 2026-12-08. Every recommendation was accepted.
 
 This map carries execution, which a decisions-only map does not: the audit had already specified most of the work. The decisions that were still open were settled at charting and are written into the tickets that depend on them.
 
+## Suspended
+
+Decided 2026-12-09 by the driver. A suspension is a pause, not a verdict: nothing here is withdrawn or superseded.
+
+**What is paused.** All 14 open tickets (VERDICT-3 to VERDICT-14, ELIG-2, ELIG-3) carry `status: paused`. That is a *parked* status under [ADR 0020](../docs/adr/0020-ticket-eligibility-and-status-categories.md): no dispatch path takes it (headless, interactive and the bounded looper take only `backlog`, `ready` and `queued`), and it holds no `owns:` paths. Without that change VERDICT-3 and VERDICT-4 were dispatchable, because their blockers had resolved. Every other ticket stays blocked behind a paused ticket, since `paused` is not terminal.
+
+**What stays done.** VERDICT-1 (`96b2dd7`) and VERDICT-2 (`114a8ee`) are on `main` and stay resolved. They fixed the supervisor drift and ledger rows, and the documentation stack now matches the code.
+
+**What was not landed.**
+
+- VERDICT-3: pushed as `f1dfc6d` on branch `claudio/done-criteria-preamble-5365c3`, a cherry-pick of `c80e3e4` onto `main` at `4d93758`. It has no pull request and is not on `main`. `make check` passed on it (lint clean on 77 shell files, 39 suites, 1499 assertions, 0 failing); CI has not run, because it runs only on pushes to `main` and on pull requests. Review findings that should be settled before it is merged are in the [VERDICT-3 ticket](tickets/verdict-3-seat-brief-policy.md#state-at-suspension).
+- VERDICT-4: in progress when the map was suspended, nothing merged and no pull request. Its work was on the local branch `verdict-4/aborted-suite-is-red`; the [VERDICT-4 ticket](tickets/verdict-4-aborted-suite-is-red.md#state-at-suspension) records what was kept.
+- VERDICT-5 to VERDICT-14, ELIG-2 and ELIG-3: not started.
+
+**Consequences while suspended.** The gaps the map names stay open. In particular a suite that aborts can still read as green (VERDICT-4), a refused enqueue can still read as green (VERDICT-8), and `down` can still retire worktrees without asking (VERDICT-7). Nothing in the claim-check roadmap that relies on a trustworthy verifier (the containment pilot, the benchmark) should be treated as unblocked; see the note in the [roadmap](../docs/roadmaps/2026-12-07-claim-check-and-priority-roadmap.md). VERDICT-13 (CI required on `main`) is the driver's act and is not done.
+
+**To resume.**
+
+1. Decide the order again. The *Order* paragraph below still describes the intended sequence.
+2. Set `status: backlog` on the tickets being released, and nothing else, starting with VERDICT-3 and VERDICT-4. Re-pin each `assignee:` at dispatch.
+3. Re-grep the line numbers the tickets cite. They were taken from `main` at `5d13d85`, and `main` has moved since (`4d93758` when suspended).
+4. Run `bash lib/arbiter.sh init-ref` and start the `herdr` daemon first, as the note under Notes says.
+5. For VERDICT-3, rebase `claudio/done-criteria-preamble-5365c3` onto `main` and open its pull request; do not redo the cherry-pick.
+
 ## Active Frontier
+
+> Frozen at suspension. Read the lists as the state to resume from, not as work available now.
 
 Resolved:
 
 - [x] [VERDICT-1](tickets/verdict-1-land-the-cursor-docs-stack.md) — land the Cursor docs stack (resolved 2026-12-08: landed through #225, merge `96b2dd7`)
 - [x] [VERDICT-2](tickets/verdict-2-land-recovered-drift-dedup-and-session.md) — land the recovered DRIFT-DEDUP-1 and SESSION-1 (resolved 2026-12-09: PR #227, merge `114a8ee`)
 
-Takeable now:
+Takeable on resume:
 
 - [ ] [VERDICT-3](tickets/verdict-3-seat-brief-policy.md) — the seat-brief policy from the same stash, as its own pull request (was blocked by VERDICT-1)
 - [ ] [VERDICT-4](tickets/verdict-4-aborted-suite-is-red.md) — an aborted suite is red; assertions that can fail; `timeout(1)` as a declared prerequisite (was blocked by VERDICT-2)
@@ -32,7 +60,7 @@ Blocked, in the order they open up:
 - [ ] [VERDICT-14](tickets/verdict-14-mechanical-gate-for-automation-prs.md) — a machine checks automation pull requests for shell changes that are not comments or usage text (after VERDICT-4)
 - [ ] [VERDICT-13](tickets/verdict-13-ci-required-on-main.md) — human: CI required on `main`; close the map (after every other ticket)
 
-16 tickets: 2 resolved, 2 takeable, 12 blocked. Two are the driver's (VERDICT-1, resolved; VERDICT-13, last). ELIG-2 and ELIG-3 were re-parented here from [Ticket Eligibility](ticket-eligibility.md), ids stable.
+16 tickets: 2 resolved, 14 paused (2 of them takeable on resume, 12 blocked). Two are the driver's (VERDICT-1, resolved; VERDICT-13, last). ELIG-2 and ELIG-3 were re-parented here from [Ticket Eligibility](ticket-eligibility.md), ids stable.
 
 Order: the Cursor stack and the recovered work go first, because both edit `loop-bot-herd.sh`, which four later tickets also need. Then VERDICT-4, because it owns `tests/` and every later ticket's seeded-regression pair depends on the sentinel it installs; nothing that edits a suite starts before it integrates. After that the chain runs through the files: VERDICT-8 then ELIG-2 then VERDICT-11 on `loop-bot-herd.sh` and `tests/test_async_gate.sh`; ELIG-2 then VERDICT-6 then VERDICT-10 on `lib/partition.sh`; VERDICT-8 then VERDICT-9 on `tests/test_arbiter.sh`. VERDICT-3, VERDICT-5, VERDICT-7 and ELIG-3 have no further dependency and fill the gaps. The destination is reached when VERDICT-13 resolves.
 
@@ -79,7 +107,7 @@ In scope, not yet sharp enough to ticket. Each names what has to happen first.
 
 Ruled out at charting on 2026-12-08. These return only as fresh efforts.
 
-- **The execution-containment pilot** (roadmap P0). Its acceptance evidence relies on the verifier this map repairs. It is the next map.
+- **The execution-containment pilot** (roadmap P0). Its acceptance evidence relies on the verifier this map repairs. It is the next map. That order holds while this map is suspended: the pilot does not start ahead of it unless the driver decides otherwise.
 - **Per-seat cost provenance and the repeatable benchmark** (roadmap P1). SESSION-1 in VERDICT-2 is their first step.
 - **Splitting the supervisor.** `cmd_once` runs twelve jobs (`loop-bot-herd.sh:1418-1444`) and `lib/cli/stampede-headless.sh:80` obtains its functions by sourcing the command. A refactor, not a fix.
 - **Dead configuration beyond `[geometry]`.** Nine exports with no reader, `write_env`/`ENV_FILE`, `headless_deadletter_due`.

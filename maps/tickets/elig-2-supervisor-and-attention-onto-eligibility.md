@@ -2,7 +2,7 @@
 id: ELIG-2
 title: "Supervisor dispatch guard and attention ask the ticket eligibility module"
 type: wayfinder:task
-status: backlog
+status: paused
 assignee: arch
 blocked_by: ELIG-1, VERDICT-2, VERDICT-4, VERDICT-8
 owns: loop-bot-herd.sh, lib/attention.py, tests/test_attention.py, tests/test_attention.sh, tests/test_manual_arbiter.sh
@@ -10,6 +10,8 @@ parent: maps/verdict-trust.md
 ---
 
 # ELIG-2: supervisor guard + attention onto Ticket Eligibility (slice 2 of 3)
+
+> **Paused 2026-12-09** with the [Verdict Trust](../verdict-trust.md#suspended) map. `paused` is a parked status ([ADR 0020](../../docs/adr/0020-ticket-eligibility-and-status-categories.md)): nothing dispatches it and it holds no `owns:` paths. To resume, set `status: backlog`.
 
 > **Re-parented 2026-12-08** from [maps/ticket-eligibility.md](../ticket-eligibility.md) to [maps/verdict-trust.md](../verdict-trust.md), id stable, and released from `tickets-staged/` by that map. It is held until VERDICT-2, VERDICT-4 and VERDICT-8 integrate: they hold `loop-bot-herd.sh` and `tests/`. Re-pin `assignee:` to the idle-longest arch seat at dispatch.
 

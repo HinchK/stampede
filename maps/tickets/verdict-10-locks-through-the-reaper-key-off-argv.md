@@ -2,7 +2,7 @@
 id: VERDICT-10
 title: "Every mkdir lock goes through the guarded reaper, and the OpenRouter key never appears in a command line"
 type: wayfinder:defect
-status: backlog
+status: paused
 assignee: arch
 blocked_by: VERDICT-6, VERDICT-7, ELIG-2
 owns: lib/partition.sh, lib/worktree.sh, lib/common.sh, lib/quota.sh, loop-bot-herd.sh, tests/test_partition.sh, tests/test_worktree.sh
@@ -10,6 +10,8 @@ parent: maps/verdict-trust.md
 ---
 
 # VERDICT-10: one reaper, and no key in argv
+
+> **Paused 2026-12-09** with the [Verdict Trust](../verdict-trust.md#suspended) map. `paused` is a parked status ([ADR 0020](../../docs/adr/0020-ticket-eligibility-and-status-categories.md)): nothing dispatches it and it holds no `owns:` paths. To resume, set `status: backlog`.
 
 ## Intended Outcome
 

@@ -2,13 +2,15 @@
 id: VERDICT-13
 title: "Make the CI check required on main, and close the map"
 type: wayfinder:task
-status: backlog
+status: paused
 assignee: human
 blocked_by: VERDICT-2, VERDICT-3, VERDICT-4, VERDICT-5, VERDICT-6, VERDICT-7, VERDICT-8, VERDICT-9, VERDICT-10, VERDICT-11, VERDICT-12, VERDICT-14, ELIG-2, ELIG-3
 parent: maps/verdict-trust.md
 ---
 
 # VERDICT-13: CI required on main
+
+> **Paused 2026-12-09** with the [Verdict Trust](../verdict-trust.md#suspended) map. `paused` is a parked status ([ADR 0020](../../docs/adr/0020-ticket-eligibility-and-status-categories.md)): nothing dispatches it and it holds no `owns:` paths. To resume, set `status: backlog`.
 
 > **Human ticket.** Changing branch rules and merging are not delegated (`CLAUDE.md`, git safety rules). No `owns:` is declared because nothing is dispatched.
 

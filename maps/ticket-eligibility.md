@@ -9,8 +9,8 @@
 | Ticket | Slice | Location | Depends on |
 |---|---|---|---|
 | [ELIG-1](tickets/elig-1-ticket-eligibility-module.md) | Module, fixture suite, partition + headless onto it | released | — |
-| [ELIG-2](tickets/elig-2-supervisor-and-attention-onto-eligibility.md) | Supervisor dispatch guard + attention (GitHub-issue frontmatter) | re-parented 2026-12-08 to [Verdict Trust](verdict-trust.md) | VERDICT-2, VERDICT-4, VERDICT-8 |
-| [ELIG-3](tickets/elig-3-gh-sync-onto-ticket-parser.md) | gh_sync on the shared parser | re-parented 2026-12-08 to [Verdict Trust](verdict-trust.md) | VERDICT-4 |
+| [ELIG-2](tickets/elig-2-supervisor-and-attention-onto-eligibility.md) | Supervisor dispatch guard + attention (GitHub-issue frontmatter) | re-parented 2026-12-08 to [Verdict Trust](verdict-trust.md); `paused` 2026-12-09 with that map | VERDICT-2, VERDICT-4, VERDICT-8 |
+| [ELIG-3](tickets/elig-3-gh-sync-onto-ticket-parser.md) | gh_sync on the shared parser | re-parented 2026-12-08 to [Verdict Trust](verdict-trust.md); `paused` 2026-12-09 with that map | VERDICT-4 |
 
 ELIG-2 and ELIG-3 have disjoint `owns:`, so they can run in parallel. Both were moved out of `tickets-staged/` and into this repository's ticket directory on 2026-12-08, under the Verdict Trust map, which sequences them after the test-suite repair (VERDICT-4) and the two tickets that hold `loop-bot-herd.sh`. The remaining rules nobody had a ticket for (dependency cycles, the whole-repository claim, the shim's deletion, the ADR 0020 amendment) are VERDICT-6 on that map.
 

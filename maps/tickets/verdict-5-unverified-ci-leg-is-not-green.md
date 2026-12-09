@@ -2,7 +2,7 @@
 id: VERDICT-5
 title: "A CI leg that never got a runner is unverified, not green: repo-state says so, and the workflow is bounded"
 type: wayfinder:task
-status: backlog
+status: paused
 assignee: arch
 blocked_by: VERDICT-4
 owns: scripts/repo-state.sh, tests/test_repo_state.sh, .github/workflows/ci.yml
@@ -10,6 +10,8 @@ parent: maps/verdict-trust.md
 ---
 
 # VERDICT-5: unverified is not green
+
+> **Paused 2026-12-09** with the [Verdict Trust](../verdict-trust.md#suspended) map. `paused` is a parked status ([ADR 0020](../../docs/adr/0020-ticket-eligibility-and-status-categories.md)): nothing dispatches it and it holds no `owns:` paths. To resume, set `status: backlog`.
 
 ## Intended Outcome
 

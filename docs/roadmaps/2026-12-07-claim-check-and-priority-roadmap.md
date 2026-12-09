@@ -5,6 +5,12 @@
 **Inputs:** Shared-chat architectural teardown; current repository source and ADRs; GitHub repository API snapshot on 2026-12-07.  
 **Purpose:** Correct the teardown against current evidence and turn the remaining gaps into a sequenced roadmap. This is a planning document; no product behavior is changed here.
 
+> **Status note, 2026-12-09: the [Verdict Trust](../../maps/verdict-trust.md) map is suspended.** This roadmap's priorities are unchanged; the note says what the suspension holds up.
+>
+> - **P0 dependency readiness.** The first part landed as P0.1 (`blocked_by:` waits for integration, v0.7.0). Fail-closed cycle detection and the written meaning of `blocked_by:` against `depends_on:` are the remaining items, and they sit in VERDICT-6 on that map. They are not started.
+> - **P0 execution containment, P1 benchmark, P1 cost provenance, P2 local models.** The map ruled the containment pilot out of its own scope because its acceptance evidence relies on the verifier the map repairs, and the benchmark and cost work follow it. With the map suspended that verifier is not repaired, so none of these should begin on the assumption that a green means what it says. Whether to start one anyway is the driver's call and is not made here.
+> - **Resuming.** Resume the map first (its *To resume* steps), or record a decision to proceed without it.
+
 ## Executive summary
 
 The teardown's central architectural assessment holds: Stampede separates worker claims from supervisor verification, gates exact commits, retests combined changes in an arbiter worktree, and keeps base-branch promotion behind a human boundary. Its security caveat also holds: Stampede is not a process sandbox, and agents run with the invoking user's filesystem, environment, Git credentials, and network access.

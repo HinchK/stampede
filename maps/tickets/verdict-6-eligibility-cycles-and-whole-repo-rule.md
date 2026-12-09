@@ -2,7 +2,7 @@
 id: VERDICT-6
 title: "Ticket eligibility, the remaining rules: cycle detection, synonyms on record, an un-annotated ticket blocks, the shim retires, ADR 0020 amended"
 type: wayfinder:defect
-status: backlog
+status: paused
 assignee: arch
 blocked_by: ELIG-2
 owns: lib/tickets.py, lib/partition.sh, tests/test_tickets.sh, tests/test_partition.sh, docs/adr/0020-ticket-eligibility-and-status-categories.md
@@ -10,6 +10,8 @@ parent: maps/verdict-trust.md
 ---
 
 # VERDICT-6: eligibility's remaining rules
+
+> **Paused 2026-12-09** with the [Verdict Trust](../verdict-trust.md#suspended) map. `paused` is a parked status ([ADR 0020](../../docs/adr/0020-ticket-eligibility-and-status-categories.md)): nothing dispatches it and it holds no `owns:` paths. To resume, set `status: backlog`.
 
 ## Intended Outcome
 

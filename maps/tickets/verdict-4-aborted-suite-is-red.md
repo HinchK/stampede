@@ -2,7 +2,7 @@
 id: VERDICT-4
 title: "A suite that aborts is red: a completion sentinel in every EXIT trap, assertions that can fail, timeout as a declared prerequisite"
 type: wayfinder:defect
-status: backlog
+status: paused
 assignee: arch
 blocked_by: VERDICT-2
 owns: tests/, CONTRIBUTING.md, lib/preflight.sh
@@ -10,6 +10,8 @@ parent: maps/verdict-trust.md
 ---
 
 # VERDICT-4: an aborted suite is red
+
+> **Paused 2026-12-09** with the [Verdict Trust](../verdict-trust.md#suspended) map. `paused` is a parked status ([ADR 0020](../../docs/adr/0020-ticket-eligibility-and-status-categories.md)): nothing dispatches it and it holds no `owns:` paths. To resume, set `status: backlog`.
 
 ## Intended Outcome
 

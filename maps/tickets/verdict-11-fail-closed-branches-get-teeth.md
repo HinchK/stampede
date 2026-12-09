@@ -2,7 +2,7 @@
 id: VERDICT-11
 title: "The supervisor's fail-closed branches get tests that can fail, and an unlocked isolated worktree fails closed"
 type: wayfinder:defect
-status: backlog
+status: paused
 assignee: arch
 blocked_by: VERDICT-8
 owns: tests/test_async_gate.sh, tests/test_seating.sh, lib/seating.sh
@@ -10,6 +10,8 @@ parent: maps/verdict-trust.md
 ---
 
 # VERDICT-11: teeth for the fail-closed branches
+
+> **Paused 2026-12-09** with the [Verdict Trust](../verdict-trust.md#suspended) map. `paused` is a parked status ([ADR 0020](../../docs/adr/0020-ticket-eligibility-and-status-categories.md)): nothing dispatches it and it holds no `owns:` paths. To resume, set `status: backlog`.
 
 ## Intended Outcome
 

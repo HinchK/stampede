@@ -10,6 +10,7 @@
   - `MIRROR-1` (PR #200, `0ad17cf`): `stampede mirror` (ADR 0021).
   - Startup-hardening wave, PRs #185–#199: GATE-HERM-2, CI-PARITY-1, SWEEP-1/2, SEAT-1, FAKE-1, SALV-1, SEATMOD-1/2, HYG-1, DOC-1, UNDETERMINED integration gates. §3 item 15 has the per-PR receipts.
 - **Plan of record:** [`docs/roadmaps/2026-12-07-claim-check-and-priority-roadmap.md`](docs/roadmaps/2026-12-07-claim-check-and-priority-roadmap.md): claim audit of the 2026-12-07 teardown, then P0–P2.
+- **Suspended (2026-12-09):** the Verdict Trust map ([`maps/verdict-trust.md`](maps/verdict-trust.md)). VERDICT-1 and VERDICT-2 are resolved on `main`; its 14 open tickets (VERDICT-3 to VERDICT-14, ELIG-2, ELIG-3) are `paused`. Resume steps are in the map's *Suspended* section. This block predates the suspension and is otherwise not refreshed here: `main` was `4d93758` when the map was suspended.
 - **Active Dispatch:** none. `ELIG-1` (dispatched 2026-11-09) resolved at `f7284d0` (PR #188).
 - **Open tickets:** `ELIG-2`, `ELIG-3` (staged) and `arbiter-batch-integration` (parked). Nothing after P0.1 has a ticket yet.
 - **Next:** finish P0.1 — fail-closed dependency cycle detection in `lib/tickets.py` that names the cycle, plus the missing-blocker and cycle fixtures in `tests/test_tickets.sh`. Then the execution-containment threat model and ADR (P0).

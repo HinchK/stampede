@@ -2,7 +2,7 @@
 id: VERDICT-14
 title: "A mechanical gate for automation pull requests: shell changes must be comments or usage text"
 type: wayfinder:task
-status: backlog
+status: paused
 assignee: arch
 blocked_by: VERDICT-4
 owns: .github/workflows/automation-prs.yml, scripts/pr-text-only.sh, tests/test_pr_text_only.sh
@@ -10,6 +10,8 @@ parent: maps/verdict-trust.md
 ---
 
 # VERDICT-14: automation pull requests are checked by a machine
+
+> **Paused 2026-12-09** with the [Verdict Trust](../verdict-trust.md#suspended) map. `paused` is a parked status ([ADR 0020](../../docs/adr/0020-ticket-eligibility-and-status-categories.md)): nothing dispatches it and it holds no `owns:` paths. To resume, set `status: backlog`.
 
 ## Intended Outcome
 

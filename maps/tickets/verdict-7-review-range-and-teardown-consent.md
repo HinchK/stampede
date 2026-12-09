@@ -2,7 +2,7 @@
 id: VERDICT-7
 title: "lib/lifecycle.sh integrity: the review fast path judges the whole change, and down asks before it retires anything"
 type: wayfinder:defect
-status: backlog
+status: paused
 assignee: arch
 blocked_by: VERDICT-4
 owns: lib/lifecycle.sh, lib/common.sh, herdr-loop-swarm.sh, tests/test_review_loop.sh, tests/test_worktree.sh
@@ -10,6 +10,8 @@ parent: maps/verdict-trust.md
 ---
 
 # VERDICT-7: review range and teardown consent
+
+> **Paused 2026-12-09** with the [Verdict Trust](../verdict-trust.md#suspended) map. `paused` is a parked status ([ADR 0020](../../docs/adr/0020-ticket-eligibility-and-status-categories.md)): nothing dispatches it and it holds no `owns:` paths. To resume, set `status: backlog`.
 
 ## Intended Outcome
 
