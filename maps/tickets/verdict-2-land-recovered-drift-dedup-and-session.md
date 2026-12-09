@@ -2,7 +2,7 @@
 id: VERDICT-2
 title: "Land the recovered supervisor work: DRIFT-DEDUP-1 and SESSION-1, each with a ticket file"
 type: wayfinder:defect
-status: backlog
+status: resolved
 assignee: arch
 blocked_by: VERDICT-1
 owns: loop-bot-herd.sh, lib/arbiter.sh, tests/test_async_gate.sh, tests/test_arbiter.sh, tests/test_partition.sh, maps/tickets/drift-dedup-1-stale-verdict-recorded-once.md, maps/tickets/session-1-session-id-on-ledger-rows.md
@@ -51,3 +51,22 @@ grep -n 'session_id' lib/arbiter.sh | head -4
 /bin/bash tests/test_async_gate.sh && /bin/bash tests/test_arbiter.sh && /bin/bash tests/test_partition.sh
 make check
 ```
+
+## Resolution (2026-12-08 and 2026-12-09)
+
+**Landed.** Pull request #227, "fix: record a stale verdict once per commit, and carry the session id on ledger rows (DRIFT-DEDUP-1, SESSION-1)", merged as `114a8ee` with `272f099` as its second parent. Draft #207 is closed. Its branch is kept for [VERDICT-3](verdict-3-seat-brief-policy.md), which takes the brief-policy commit `c80e3e4`.
+
+**How each criterion was met.**
+
+1. `DRIFT-DEDUP-1` and `SESSION-1` were cut on `main` in `ba9c460`, revised on the branch after review, and are resolved with their own receipts.
+2. The recovered commit `bf1f01b` was cherry-picked onto `main` unchanged as `6a44dc0`. The pull request body names both tickets and says the work was recovered from a stash.
+3. *The review was not the seated reviewer loop.* No swarm was live: the `herdr` daemon is down on the driver's machine. An independent reviewer, a read-only sub-agent with none of this session's context, read the diff against the two tickets twice and wrote its findings on the pull request. Round one, at `dec12f6`: "ready to merge, with fixes", four Important and seven Minor. Round two, at `cc0e36c`: "ready to merge, yes", each of the four resolved. Their substance is recorded below.
+4. Both CI legs ran and passed on the head that merged: macOS 10m30s, Ubuntu 7m40s.
+5. Merged; the three tickets resolved in the commit after the merge.
+6. Two `[Unreleased]` bullets, one per ticket.
+
+**What review changed.** The recovered code was right about the defect and wrong about two edges. The session-id mint ran for every queue operation and was not tolerated, so a failed mint could stop the drain from recording a RED integration outcome (`db05699`). A nudge that was lost was never retried, because the row was written before the nudge and the skip keyed on the row (`cc0e36c`). The section 22 test never exercised the nudge it described: section 19 deleted `worker_feedback` instead of restoring it. The red halves of the regression pairs existed only in the pull request body; they are in the suites now.
+
+**Gate.** At `272f099`: `make check` rc 0, `Lint clean (77 shell files: 36 strict, 41 warnings-bar)`, `All suites green (39)`, 0 failing assertions, under `/bin/bash` 3.2.57; `shellcheck` 0 findings at any severity on both production files. Red receipts for every new assertion are in the two tickets' resolutions.
+
+**After the merge.** Takeable: VERDICT-3. Two questions raised by the review are in the map's fog: the unbounded retry of an undelivered nudge, and the session id splitting mid-run.

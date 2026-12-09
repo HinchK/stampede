@@ -2,7 +2,7 @@
 id: SESSION-1
 title: "Verdict and integration rows carry the telemetry session id, and each dispatch logs its prompt size"
 type: wayfinder:defect
-status: in_progress
+status: resolved
 assignee: arch
 owns: lib/arbiter.sh, loop-bot-herd.sh, tests/test_arbiter.sh, tests/test_partition.sh
 parent: maps/verdict-trust.md
@@ -40,3 +40,17 @@ Criteria 1 and 4 were revised on 2026-12-09, after the independent review of the
 /bin/bash tests/test_arbiter.sh && /bin/bash tests/test_partition.sh
 make check
 ```
+
+## Resolution (2026-12-09)
+
+**Landed** in pull request #227, merge commit `114a8ee`. The fix is commit `6a44dc0`, the recovered code unchanged; `db05699` made the mint safe after review.
+
+**What the code does now.** `record`, `enqueue` and `_arb_verdict_record` add the project's telemetry `session_id` to the row, and a caller-supplied id wins. The id is minted only in those three places: a failed mint leaves the field out and never blocks the write. A row that is not a JSON object is refused. Each `loop-bot-herd.sh dispatch` logs a `dispatch.prompt` event with its measured size in bytes.
+
+**Receipts.**
+- Red, with `lib/arbiter.sh` at its pre-fix state and the tests kept: `tests/test_arbiter.sh` fails the three `session_id` assertions in 2e, and `tests/test_partition.sh` fails `[17a2] no dispatch.prompt trace`.
+- Red, with the arbiter at the first reviewed commit and the tests as landed: with the session file's path replaced by a directory, `_arb_set_status` returned 1 and the `integration_red` outcome stayed `queued`; `_arb_verdict_record` returned 1; `arbiter_enqueue` wrote `"session_id": ""`; a `null` row was accepted.
+- Green, at `272f099`: `tests/test_arbiter.sh` 180 passed; `make check` rc 0, lint clean, all 39 suites; CI on the pull request passed on both legs.
+- The seeded halves are in the suites: 2h, 17a3 and 17a4, 1f7 and 1f8.
+
+**Left open, on the map.** `telemetry_session_id` re-mints the id when the file is empty and two processes can race the mint, so the supervisor's rows and the arbiter's rows can end up with different join keys. `army score`, the named consumer of `prompt_bytes`, is outside this repository and was not exercised.

@@ -11,14 +11,14 @@ This map carries execution, which a decisions-only map does not: the audit had a
 Resolved:
 
 - [x] [VERDICT-1](tickets/verdict-1-land-the-cursor-docs-stack.md) — land the Cursor docs stack (resolved 2026-12-08: landed through #225, merge `96b2dd7`)
+- [x] [VERDICT-2](tickets/verdict-2-land-recovered-drift-dedup-and-session.md) — land the recovered DRIFT-DEDUP-1 and SESSION-1 (resolved 2026-12-09: PR #227, merge `114a8ee`)
 
 Takeable now:
 
-- [ ] [VERDICT-2](tickets/verdict-2-land-recovered-drift-dedup-and-session.md) — land the recovered DRIFT-DEDUP-1 and SESSION-1, each with a ticket file (was blocked by VERDICT-1)
 - [ ] [VERDICT-3](tickets/verdict-3-seat-brief-policy.md) — the seat-brief policy from the same stash, as its own pull request (was blocked by VERDICT-1)
+- [ ] [VERDICT-4](tickets/verdict-4-aborted-suite-is-red.md) — an aborted suite is red; assertions that can fail; `timeout(1)` as a declared prerequisite (was blocked by VERDICT-2)
 
 Blocked, in the order they open up:
-- [ ] [VERDICT-4](tickets/verdict-4-aborted-suite-is-red.md) — an aborted suite is red; assertions that can fail; `timeout(1)` as a declared prerequisite (after VERDICT-2)
 - [ ] [VERDICT-5](tickets/verdict-5-unverified-ci-leg-is-not-green.md) — a CI leg that never got a runner is unverified (after VERDICT-4)
 - [ ] [VERDICT-7](tickets/verdict-7-review-range-and-teardown-consent.md) — the review fast path judges the whole change; `down` asks first (after VERDICT-4)
 - [ ] [VERDICT-8](tickets/verdict-8-refused-enqueue-is-not-green.md) — a refused enqueue is not green (after VERDICT-4)
@@ -32,7 +32,7 @@ Blocked, in the order they open up:
 - [ ] [VERDICT-14](tickets/verdict-14-mechanical-gate-for-automation-prs.md) — a machine checks automation pull requests for shell changes that are not comments or usage text (after VERDICT-4)
 - [ ] [VERDICT-13](tickets/verdict-13-ci-required-on-main.md) — human: CI required on `main`; close the map (after every other ticket)
 
-16 tickets: 1 resolved, 2 takeable, 13 blocked. Two are the driver's (VERDICT-1, resolved; VERDICT-13, last). ELIG-2 and ELIG-3 were re-parented here from [Ticket Eligibility](ticket-eligibility.md), ids stable.
+16 tickets: 2 resolved, 2 takeable, 12 blocked. Two are the driver's (VERDICT-1, resolved; VERDICT-13, last). ELIG-2 and ELIG-3 were re-parented here from [Ticket Eligibility](ticket-eligibility.md), ids stable.
 
 Order: the Cursor stack and the recovered work go first, because both edit `loop-bot-herd.sh`, which four later tickets also need. Then VERDICT-4, because it owns `tests/` and every later ticket's seeded-regression pair depends on the sentinel it installs; nothing that edits a suite starts before it integrates. After that the chain runs through the files: VERDICT-8 then ELIG-2 then VERDICT-11 on `loop-bot-herd.sh` and `tests/test_async_gate.sh`; ELIG-2 then VERDICT-6 then VERDICT-10 on `lib/partition.sh`; VERDICT-8 then VERDICT-9 on `tests/test_arbiter.sh`. VERDICT-3, VERDICT-5, VERDICT-7 and ELIG-3 have no further dependency and fill the gaps. The destination is reached when VERDICT-13 resolves.
 
@@ -59,6 +59,7 @@ Order: the Cursor stack and the recovered work go first, because both edit `loop
 <!-- the index: one line per closed ticket, enough to judge relevance, then the ticket for the detail -->
 
 - [Land the Cursor docs stack](tickets/verdict-1-land-the-cursor-docs-stack.md): twenty chained documentation pull requests (#206, #208 to #226) landed on `main` as one merge through #225 (`96b2dd7`), after two reviews and a local full gate on the exact merged tree. One progress-message hunk was waived, and four documentation statements the stack narrowed to match unchanged code were accepted as true, with the teeth scheduled on [VERDICT-9](tickets/verdict-9-bound-base-branch-and-cas-retry.md) and one question left in the fog.
+- [Land the recovered supervisor work](tickets/verdict-2-land-recovered-drift-dedup-and-session.md): DRIFT-DEDUP-1 and SESSION-1 landed through #227 (`114a8ee`). Review found two edges the recovered code had wrong, and both were fixed before the merge: a failed session-id mint could stop the drain recording a RED outcome, and a lost nudge was never retried. A drift is now skipped only once its nudge was delivered, and telemetry metadata never gates a ledger write. The regression pairs are in the suites.
 
 ## Not yet specified
 
@@ -69,6 +70,8 @@ In scope, not yet sharp enough to ticket. Each names what has to happen first.
 - **A pinned macOS runner label.** `macos-latest` resolved to `macos-26-arm64`, the image in GitHub's capacity notice. Whether a pinned label is assigned runners more reliably needs a week of run data. Revisit at VERDICT-13.
 - **Undetermined gates have no retry cap under autopilot.** A deterministic exit 124 re-runs the suite on every pass and blocks the head of the queue (`lib/arbiter.sh:313-323`). Revisit after VERDICT-9.
 - **Headless worktrees are listed by `down` and never retired.** The ledger records `headless-<seat>` (`lib/cli/stampede-headless.sh:118`) while the worktree lives at `worktrees/<seat>` (`:133`), and `worktree_prune` recomputes the path from the name (`lib/worktree.sh:275`). Revisit after VERDICT-7.
+- **The session id can split mid-run.** `telemetry_session_id` (`lib/common.sh`) re-mints `<state>/telemetry-session` when the file is empty, and two processes can race the mint. The supervisor holds `$SESSION_ID` from startup while the arbiter re-reads the file, so a re-mint mid-run gives the arbiter's rows a different join key from the supervisor's. Pre-existing; SESSION-1 made it matter (found in the review of VERDICT-2). Revisit after VERDICT-2: one mint per run, or a mtime check.
+- **An undelivered drift nudge is unbounded.** Since VERDICT-2 the supervisor retries a stale or unresolvable nudge on every pass until it is delivered, so a seat whose prompts keep failing gets one row and one attempt per pass. That is what `main` did for every anchor before the fix, narrowed to a broken channel, and every pass warns. The reviewer of VERDICT-2 would still bound it: retry at most once per `DRIFT_RETRY_S` (read `.ts` in the predicate), because the ticket exists to stop ledger growth. First find out whether `herdr agent prompt` fails for a blocked or busy seat; nobody has checked. Revisit after VERDICT-2.
 - **Ledger growth.** `session-verdicts.jsonl` and `integration.jsonl` are append-only and never compacted; each poll slurps them whole. Small at two rows. Revisit when a swarm runs long enough to measure.
 - **The supervisor's remaining private rules.** `origin/main` hardcoded at `loop-bot-herd.sh:1097` and `:1463`; the inlined runnable-`TEST_CMD` rule; eleven hand-built verdict rows. Revisit after VERDICT-8 and VERDICT-9.
 

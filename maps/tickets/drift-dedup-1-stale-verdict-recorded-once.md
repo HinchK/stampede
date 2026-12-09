@@ -2,7 +2,7 @@
 id: DRIFT-DEDUP-1
 title: "A stale or unresolvable verdict anchor is recorded once per commit"
 type: wayfinder:defect
-status: in_progress
+status: resolved
 assignee: arch
 owns: loop-bot-herd.sh, tests/test_async_gate.sh
 parent: maps/verdict-trust.md
@@ -40,3 +40,17 @@ Criteria 1, 2 and 4 were revised on 2026-12-09, after the independent review of 
 /bin/bash tests/test_async_gate.sh
 make check
 ```
+
+## Resolution (2026-12-09)
+
+**Landed** in pull request #227, merge commit `114a8ee`. The fix is commit `6a44dc0`, the recovered code unchanged; `cc0e36c` added the delivery rule after review.
+
+**What the code does now.** `_drift_already_recorded` skips a stale or unresolvable anchor only when the latest row for that commit is the same kind *and* was delivered. In pane mode the nudge goes first and the row records `"notified"` as a JSON boolean; `worker_feedback` and `looper_notice` report delivery through a variable, their return status unchanged. A lost nudge is retried on the next pass. Headless mode keeps the row first, because the attempt ceiling counts rows.
+
+**Receipts.**
+- Red, with `loop-bot-herd.sh` at its pre-fix state and the tests kept: `tests/test_async_gate.sh` fails `[22a] three passes over one stale anchor append exactly one row (wanted 1, got 3)`.
+- Red, with the supervisor at the first reviewed commit and the tests as landed: fails exactly `22h1` to `22h3` (one row, one attempt, no delivery record).
+- Green, at `272f099`: `make check` rc 0, lint clean on 77 shell files, all 39 suites; CI on the pull request: macOS 10m30s and Ubuntu 7m40s, both passed.
+- The seeded halves are in the suite: 22g (pane), 22e and 22f (headless short-circuit). Section 22 counts the nudge (22d) since section 19 restores the real `worker_feedback`.
+
+**Left open, on the map.** While a prompt keeps failing, the nudge is retried on every pass without a bound. That is on the map's fog, with the missing fact: whether `herdr agent prompt` fails for a blocked or busy seat.
