@@ -6,9 +6,13 @@
 # eligibility authority: partition and headless ask it, they never read
 # ticket frontmatter themselves (CONTEXT.md §16).
 set -euo pipefail
+
+# shellcheck disable=SC1091  # shared abort sentinel (VERDICT-4)
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/helpers/suite-guard.sh"
+SUITE_DONE=0
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d)
-trap 'rm -rf "$T"' EXIT
+trap 'suite_guard_wrap rm -rf "$T"' EXIT
 
 # shellcheck disable=SC1091  # shared interpreter resolver (DOG-1)
 source "$ROOT/lib/pyenv.sh"
@@ -127,4 +131,6 @@ claims_has ELIG-RES-Q     0
 claims_has ELIG-INPROG    1
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
+# shellcheck disable=SC2034  # read by suite_guard_wrap when the EXIT trap fires
+SUITE_DONE=1
 (( FAIL == 0 ))

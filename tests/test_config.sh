@@ -9,6 +9,10 @@
 # shellcheck disable=SC2034  # harness vars (SHIPPED) are consumed inside those eval strings
 set -euo pipefail
 
+# shellcheck disable=SC1091  # shared abort sentinel (VERDICT-4)
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/helpers/suite-guard.sh"
+SUITE_DONE=0
+
 TEST_DIR=$(mktemp -d /tmp/test-cfg-$$-XXXX)
 TEST_DIR=$(cd "$TEST_DIR" && pwd -P)
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
@@ -16,7 +20,7 @@ PASS=0
 FAIL=0
 
 cleanup() { rm -rf "$TEST_DIR"; }
-trap cleanup EXIT
+trap 'suite_guard_wrap cleanup' EXIT
 
 ok()  { printf '  ✓ [%s] %s\n' "$1" "$2"; PASS=$((PASS + 1)); }
 bad() { printf '  ✗ [%s] %s\n' "$1" "$2"; FAIL=$((FAIL + 1)); }
@@ -356,4 +360,6 @@ check "11e" "the plan table shows kinds[0] and the effort" \
   'printf "[seats.a]\nname = \"a\"\nkinds = [\"claude\", \"opencode\"]\neffort = \"max\"\n" > "$TEST_DIR/e11e.toml"; config_plan_preview x "$TEST_DIR/e11e.toml" | grep "| claude | \`auto\` | max |"'
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
+# shellcheck disable=SC2034  # read by suite_guard_wrap when the EXIT trap fires
+SUITE_DONE=1
 (( FAIL == 0 ))

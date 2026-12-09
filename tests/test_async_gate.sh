@@ -8,6 +8,10 @@
 # shellcheck disable=SC2329  # ok/bad are invoked indirectly via assertion helpers
 set -euo pipefail
 
+# shellcheck disable=SC1091  # shared abort sentinel (VERDICT-4)
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/helpers/suite-guard.sh"
+SUITE_DONE=0
+
 TEST_DIR=$(mktemp -d /tmp/test-ag-$$-XXXX)
 TEST_DIR=$(cd "$TEST_DIR" && pwd -P)
 RD="$TEST_DIR/repo"
@@ -36,7 +40,7 @@ cleanup() {
   done
   rm -rf "$TEST_DIR"
 }
-trap cleanup EXIT
+trap 'suite_guard_wrap cleanup' EXIT
 
 # Assertion helpers are named assert_ok/assert_bad deliberately: the
 # supervisor ships its own one-argument ok()/bad() loggers which its guts
@@ -95,6 +99,7 @@ export CONFIG_BOUNDED_LOOPER=0
 # supervisor for a missing binary (DOG-15).
 if ! resolve_gate_timeout; then
   printf 'test_async_gate: cannot run — no runnable timeout(1) and no Python for lib/gate_timeout.py (remedy above)\n' >&2
+  SUITE_DONE=1
   exit 1
 fi
 
@@ -1303,4 +1308,6 @@ export CONFIG_REVIEW_LOOP="$G21_REAL_LOOP"
 
 # ── summary ────────────────────────────────────────────────────────────────
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
+# shellcheck disable=SC2034  # read by suite_guard_wrap when the EXIT trap fires
+SUITE_DONE=1
 (( FAIL == 0 ))

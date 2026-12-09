@@ -16,6 +16,10 @@
 # script on the shared fake herdr (FAKE-1) to prove the boot applies it.
 set -euo pipefail
 
+# shellcheck disable=SC1091  # shared abort sentinel (VERDICT-4)
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/helpers/suite-guard.sh"
+SUITE_DONE=0
+
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
 PASS=0; FAIL=0
 ok()  { printf '  ✓ %s\n' "$1"; PASS=$((PASS + 1)); }
@@ -38,7 +42,7 @@ cleanup() {
   { for p in $LIVE_PIDS; do kill "$p" 2>/dev/null || true; wait "$p" 2>/dev/null || true; done; } 2>/dev/null
   rm -rf "$D"
 }
-trap cleanup EXIT
+trap 'suite_guard_wrap cleanup' EXIT
 if command -v sha256sum >/dev/null 2>&1; then SHA=(sha256sum); else SHA=(shasum -a 256); fi
 # Never inherit a live swarm's bindings: a default state dir that resolved to
 # the swarm this suite was launched from would be acted on, not just read.
@@ -345,7 +349,8 @@ hygiene
 
 echo '==> 16: a real boot applies hygiene before the first worktree lock'
 BOOT=$(mktemp -d /tmp/test-hyg-boot-XXXX)
-trap 'cleanup; rm -rf "$BOOT"' EXIT
+_pf_boot_cleanup() { cleanup; rm -rf "$BOOT"; }
+trap 'suite_guard_wrap _pf_boot_cleanup' EXIT
 target="$BOOT/fresh project"
 mkdir -p "$target" "$BOOT/bin"
 git -C "$target" init -q
@@ -391,4 +396,6 @@ grep -q 'Removed 1 empty gate-tmp directory' "$BOOT/up.log" \
   && ok '16g: the empty scratch dir was removed by the same pass' || bad '16g: scratch cleanup absent from the boot log'
 
 printf '\ntest_preflight_hygiene: %d passed, %d failed\n' "$PASS" "$FAIL"
+# shellcheck disable=SC2034  # read by suite_guard_wrap when the EXIT trap fires
+SUITE_DONE=1
 [[ "$FAIL" -eq 0 ]]

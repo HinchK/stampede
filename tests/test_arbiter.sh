@@ -6,6 +6,10 @@
 # shellcheck disable=SC2034  # vars are consumed inside those eval strings
 set -euo pipefail
 
+# shellcheck disable=SC1091  # shared abort sentinel (VERDICT-4)
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/helpers/suite-guard.sh"
+SUITE_DONE=0
+
 # GATE-1 hygiene: $HERDR_PANE_ID is exported into every Herdr-managed pane
 # (agent seats AND the supervisor's gate pane), and arbiter_promote now
 # refuses when it finds a live agent in the calling pane. The suite is
@@ -24,7 +28,7 @@ PASS=0
 FAIL=0
 
 cleanup() { rm -rf "$TEST_DIR"; }
-trap cleanup EXIT
+trap 'suite_guard_wrap cleanup' EXIT
 
 ok()   { printf '  ✓ %s\n' "$1"; PASS=$((PASS + 1)); }
 bad()  { printf '  ✗ %s\n' "$1"; FAIL=$((FAIL + 1)); }
@@ -47,6 +51,7 @@ source "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/lib/arbiter.sh"
 # blame the arbiter for a missing binary (DOG-15).
 if ! resolve_gate_timeout; then
   printf 'test_arbiter: cannot run — no runnable timeout(1) and no Python for lib/gate_timeout.py (remedy above)\n' >&2
+  SUITE_DONE=1
   exit 1
 fi
 
@@ -664,21 +669,83 @@ git -C "$REPO" worktree add -q --detach "$TEST_DIR/wk" "swarm/ptest/seat-k"
 printf 'kilo\n' > "$TEST_DIR/wk/kilo.txt"
 SHA_K=$(commit_at "$TEST_DIR/wk" "seat-k work")
 arbiter_enqueue 213 seat-k "$SHA_K" >/dev/null 2>&1
-# spawn a real drain process whose gate sleeps, so it holds arbiter.lock
-TEST_CMD="sleep 5" bash "$ARB_LIB" drain >>"$TEST_DIR/drain-killed.log" 2>&1 &
+# spawn a real drain process whose gate sleeps, so it holds arbiter.lock.
+# VERDICT-4: the kill must end the drain's whole process GROUP. A bare
+# `kill -9 $pid` leaves the gate child (the runner + sh running TEST_CMD)
+# alive and reparented; on 2026-12-08 that orphan was still running when
+# arbiter_enqueue_and_drain recovered the lock and the 213 assertion below
+# failed once on Ubuntu (passed on the re-run) — the flake this closes.
+# set -m makes the drain its own process-group leader; the gate records
+# its pid so the kill is observable; the group's stderr redirect swallows
+# bash's "Killed" job notice.
+_drain_tree_kill() { # PID [GATE_PID_FILE] — SIGKILL the drain's whole tree (VERDICT-4)
+  # Two groups: the drain's own (set -m made it a leader), and the gate
+  # tree's — GNU timeout, the gate runner (lib/common.sh gate_exec), makes
+  # itself a NEW process-group leader for the command it bounds, so the
+  # gate is never inside the drain's group (probed 2026-12-09: drain pgid
+  # 5907, gate pgid 5962). Killing only the drain pid — the old shape —
+  # left the gate alive and reparented, racing the recovering drain.
+  local gate_pid="" gate_pgid=""
+  if [[ -n "${2:-}" && -s "$2" ]]; then
+    gate_pid=$(cat "$2" 2>/dev/null || true)
+    [[ -n "$gate_pid" ]] && gate_pgid=$(ps -o pgid= -p "$gate_pid" 2>/dev/null | tr -d '[:space:]')
+  fi
+  kill -9 -- "-$1" 2>/dev/null || true
+  [[ -n "$gate_pgid" ]] && kill -9 -- "-$gate_pgid" 2>/dev/null || true
+  return 0
+}
+GATE_PID_FILE="$TEST_DIR/drain-gate.pid"
+set -m
+TEST_CMD="echo \$\$ > '$GATE_PID_FILE'; sleep 5" bash "$ARB_LIB" drain >>"$TEST_DIR/drain-killed.log" 2>&1 &
 KILLED_PID=$!
+set +m
 n=0
 until [[ -f "$REPO/.herdr-swarm/arbiter.lock/pid" ]] || (( n >= 50 )); do sleep 0.1; n=$((n + 1)); done
 check "separate-process drain records its OWN pid in the lock" \
   '[[ "$(cat "$REPO/.herdr-swarm/arbiter.lock/pid" 2>/dev/null)" == "$KILLED_PID" ]]'
-kill -9 "$KILLED_PID" 2>/dev/null || true
-wait "$KILLED_PID" 2>/dev/null || true
+# the gate child must EXIST before the kill, or the check below is vacuous
+n=0
+until [[ -s "$GATE_PID_FILE" ]] || (( n >= 50 )); do sleep 0.1; n=$((n + 1)); done
+{ _drain_tree_kill "$KILLED_PID" "$GATE_PID_FILE"; wait "$KILLED_PID" 2>/dev/null || true; } 2>/dev/null
+check "the killed drain's gate child died with it (both process groups, VERDICT-4)" \
+  '! kill -0 "$(cat "$GATE_PID_FILE" 2>/dev/null)" 2>/dev/null'
 check "killed drain leaves the lock behind (stale holder)" \
   '[[ -d "$REPO/.herdr-swarm/arbiter.lock" ]]'
 arbiter_enqueue_and_drain 213 seat-k "$SHA_K" 2>/dev/null
 ck 213 integrated "stale lock evicted — killed drain does not block later drains"
 check "recovering drain acquires and releases the lock cleanly" \
   '[[ ! -d "$REPO/.herdr-swarm/arbiter.lock" ]]'
+
+# ── 11b. seeded pair (VERDICT-4): the tree kill is the whole fix ───────────
+# Same shape as the drain above: a parent shell with a live child it waits
+# on (the trailing true keeps the parent from exec-ing into the child, so
+# the pid file records the child, not the job). Killed through the same
+# function. Seeded back to the OLD shape — a bare pid kill, no groups —
+# the child survives, reparented: the orphaned gate child of the
+# 2026-12-08 race. One sed, two substitutions: the drain-group kill
+# becomes the pid kill, and the gate-group kill becomes a no-op.
+pair_tree_kill_body='
+set -m
+bash -c "sh -c '\''echo \$\$ > '"$TEST_DIR"'/pair-gate.pid; sleep 5'\''; true" & KP=$!
+set +m
+sleep 0.4
+_drain_tree_kill "$KP" "'$TEST_DIR'/pair-gate.pid"
+wait "$KP" 2>/dev/null || true
+sleep 0.2
+! kill -0 "$(cat "'$TEST_DIR'"/pair-gate.pid 2>/dev/null)" 2>/dev/null
+'
+if eval "$pair_tree_kill_body" >/dev/null 2>&1; then
+  ok "11b healthy: the tree kill ends the child with the parent"
+else
+  bad "11b healthy: the miniature kill-tree scenario failed"
+fi
+if with_seeded_defect _drain_tree_kill \
+  's#kill -9 -- "-$1"#kill -9 "$1"#; s#kill -9 -- "-$gate_pgid"#true#' \
+  "$pair_tree_kill_body"; then
+  ok "11b seeded: the old bare pid kill leaves the child alive — it loses the race (teeth proven)"
+else
+  bad "11b seeded: the old-shape seed changed nothing or the child died anyway"
+fi
 
 # ── 10. fail-closed integration ref + canonical slug (ARB-SLUG-1) ──────────
 # A slug that resolves to a missing integration ref (wrong source, typo, or
@@ -1007,4 +1074,6 @@ export PATH="$G22_REAL_PATH"
 
 # ── summary ────────────────────────────────────────────────────────────────
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
+# shellcheck disable=SC2034  # read by suite_guard_wrap when the EXIT trap fires
+SUITE_DONE=1
 (( FAIL == 0 ))
