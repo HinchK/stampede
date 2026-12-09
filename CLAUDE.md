@@ -15,20 +15,14 @@ not this one.
 ## Commands
 
 ```bash
-# Aggregate entry points (the Suite Gate resolves to `make test` here — #PROFILE-MAKE)
+# Aggregate entry points — YOUR gate is `make check`, never `make test` alone (it skips lint).
+# `make test` is only what the supervisor's Suite Gate resolves to in this repo (#PROFILE-MAKE).
 make check                              # lint + every suite, failure-propagating
 make test                              # all suites under /bin/bash (bash 3.2 is the platform floor)
 make lint                              # production shell: 0 findings; tests: 0 warnings; bash -n + py_compile
 # CI parity (DOG-18): `make check` IS the gate — reach for it first; ci-local only adds the pin-parity signal
 scripts/ci-local.sh [--strict] [--gnu-sim] # runs make check (rc authoritative) + warns when local shellcheck != CI's pinned SC_VERSION (--strict: exit 1 on unproven parity)
 # Suites — `ls tests/*.sh`. Run one with `/bin/bash tests/test_<name>.sh`.
-
-# Lint gate — `make lint` above. Production shell is 0 findings at any severity;
-# tests are 0 warnings (Makefile LINT_SH / LINT_TESTS_SH).
-shellcheck bin/stampede herdr-loop-swarm.sh loop-bot-herd.sh lib/*.sh lib/*/*.sh scripts/*.sh
-shellcheck --severity=warning tests/*.sh tests/helpers/*.sh
-bash -n bin/stampede herdr-loop-swarm.sh loop-bot-herd.sh lib/*.sh lib/*/*.sh scripts/*.sh tests/*.sh tests/helpers/*.sh
-"$(bash lib/pyenv.sh)" -m py_compile lib/telemetry.py lib/setup.py lib/attention.py lib/roles.py lib/tickets.py lib/gate_timeout.py lib/mirror_plan.py tests/lib/fake_herdr.py tests/lib/fake_herdr_app.py
 
 # Launcher (safe, read-only subcommands first)
 ./herdr-loop-swarm.sh status [dir]                 # workspace, seats, profile, recent traces
@@ -52,22 +46,10 @@ bin/stampede headless [dir] [--max-tickets N] [--timeout M]   # dispatch→gate�
 ./loop-bot-herd.sh once            # one pass: health, verdict harvest, suite gate
 ./loop-bot-herd.sh watch           # poll loop
 ./loop-bot-herd.sh gate-on|gate-off|pause|resume|drain-on|drain-off
-
-# Individual library entry points (each is also a CLI)
-bash lib/preflight.sh              # dependency matrix before launch
-bash lib/config.sh dump <slug>     # TOML → shell exports
-bash lib/profile.sh ensure <dir> 0          # fail-closed profile resolution (exits 1 when unresolvable)
-bash lib/profile.sh is-runnable "<test cmd>" # rejects "", none, true
-bash lib/worktree.sh provision <seat> <slug> [base] [dir]   # WORKTREE_ADOPT_BRANCHES=1 to adopt a stale branch
-bash lib/arbiter.sh enqueue <ticket> <seat> <sha> | enqueue-and-drain <ticket> <seat> <sha> | drain | promote [--pr] [--confirm] | grant-session [--ttl s] | revoke-session | init-ref [base] | pr-body <file>
-bash lib/partition.sh check <ticket.md> [repo] | can-dispatch <ticket.md> [repo] | lease acquire|release|list|reconcile | suggest <base> <branch> [repo] | drift-check <ticket> <owns> <base> <head> [repo] | overlaps <set_a> <set_b> [repo]
-bash lib/gh_sync.sh --dry-run            # ticket ↔ GitHub issue reconciliation (--apply to write)
-python3 lib/telemetry.py log <session> <event> <agent> <ticket> '<json>' --trace-dir <dir>
-python3 lib/telemetry.py stream <session> <trace-dir>
 ```
 
-Before adding or calling anything under `lib/`, check [`docs/lib-guide.md`](docs/lib-guide.md) —
-it documents every module's purpose, consumers, contract, and public functions.
+The raw lint/compile invocations behind `make lint` and the per-module `lib/*.sh` CLI surface are in the
+`stampede-command-reference` skill.
 
 No suite has a per-test filter. To exercise one function, source the lib in a scratch repo yourself (that is what the
 suites do) rather than narrowing the file.
@@ -136,18 +118,26 @@ them in the Ops anchor pane.
 
 ## Working conventions
 
+Before adding, editing, or calling anything under `lib/`, check [`docs/lib-guide.md`](docs/lib-guide.md) —
+it documents every module's purpose, consumers, contract, and public functions.
+
 - **Documents are part of the work.** Decisions become ADRs in `docs/adr/`; plans live in `maps/universal-herdr-swarm.md`
   with one file per ticket in `maps/tickets/` (frontmatter `id`/`status`/`github_issue` drives `lib/gh_sync.sh`, and
   `owns:` drives partition checking — one comma-separated line, never a YAML list);
   `STATE.md` is the resumable checkpoint; `CONTEXT.md` defines the vocabulary and its `_Avoid_` lines; PM reviews land in
-  `docs/audits/`. Read `CONTEXT.md` before naming anything new.
+  `docs/audits/`. Read `CONTEXT.md` before naming anything new. An artifact is not finished when the write succeeds:
+  reopen it and check what actually rendered — layout, every connector, the lines you meant to change — before you
+  report it done.
 - **Claims need receipts.** Tickets carry an explicit Verification Step, and findings quote the command output that
-  proves them. Probe git semantics in a scratch repo rather than asserting them.
+  proves them. Probe git semantics in a scratch repo rather than asserting them. A finding you only read out of the
+  code is unproven: reproduce it in a scratch repo, or mark that finding "unreproduced" in the report — never hand
+  back a mixed list where reproduced and read-only findings look alike.
 - **Git safety rules this repo has paid for:** never `git stash` (the stash stack is shared across worktrees — use a WIP
   commit); never `git worktree remove --force` (git's refusal on a dirty tree is the safety net); never move a branch
   that is checked out somewhere (`update-ref` succeeds silently and leaves that checkout staging a reversal); never
   push or merge to a base branch without explicit human approval.
-- Changes land as conventional commits referencing the ticket, e.g. `feat: … (#P2-1)`.
+- Changes land as conventional commits whose **subject line** carries the ticket, e.g. `feat: … (#P2-1)` — a fix
+  with no ticket names the issue or ADR it came from instead.
 
 ## Foreign agent configs
 
