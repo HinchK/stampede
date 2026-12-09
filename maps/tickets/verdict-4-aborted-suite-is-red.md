@@ -2,7 +2,7 @@
 id: VERDICT-4
 title: "A suite that aborts is red: a completion sentinel in every EXIT trap, assertions that can fail, timeout as a declared prerequisite"
 type: wayfinder:defect
-status: backlog
+status: in_progress
 assignee: arch
 blocked_by: VERDICT-2
 owns: tests/, CONTRIBUTING.md, lib/preflight.sh
