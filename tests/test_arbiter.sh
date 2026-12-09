@@ -665,15 +665,50 @@ git -C "$REPO" worktree add -q --detach "$TEST_DIR/wk" "swarm/ptest/seat-k"
 printf 'kilo\n' > "$TEST_DIR/wk/kilo.txt"
 SHA_K=$(commit_at "$TEST_DIR/wk" "seat-k work")
 arbiter_enqueue 213 seat-k "$SHA_K" >/dev/null 2>&1
-# spawn a real drain process whose gate sleeps, so it holds arbiter.lock
-TEST_CMD="sleep 5" bash "$ARB_LIB" drain >>"$TEST_DIR/drain-killed.log" 2>&1 &
-KILLED_PID=$!
-n=0
-until [[ -f "$REPO/.herdr-swarm/arbiter.lock/pid" ]] || (( n >= 50 )); do sleep 0.1; n=$((n + 1)); done
+# The gate runs in its own process group (timeout(1) or lib/gate_timeout.py), so
+# killing the drain's pid alone leaves the suite running beside the recovering drain.
+GATE_SLEEP="sleep 6.13"
+kill_tree() { # PID — stop the tree first so nothing forks mid-walk, then KILL every member
+  local i=0 k
+  KILL_TREE_PIDS=("$1")
+  kill -STOP "$1" 2>/dev/null || true
+  while (( i < ${#KILL_TREE_PIDS[@]} )); do
+    for k in $(pgrep -P "${KILL_TREE_PIDS[$i]}" 2>/dev/null || true); do
+      kill -STOP "$k" 2>/dev/null || true
+      KILL_TREE_PIDS+=("$k")
+    done
+    i=$((i + 1))
+  done
+  kill -9 "${KILL_TREE_PIDS[@]}" 2>/dev/null || true
+}
+spawn_and_kill_drain() { # a real drain whose gate sleeps holds arbiter.lock; kill it mid-gate
+  local n=0
+  TEST_CMD="$GATE_SLEEP" bash "$ARB_LIB" drain >>"$TEST_DIR/drain-killed.log" 2>&1 &
+  KILLED_PID=$!
+  until pgrep -f "$GATE_SLEEP" >/dev/null 2>&1 || (( n >= 100 )); do sleep 0.1; n=$((n + 1)); done
+  LOCK_PID_AT_KILL=$(cat "$REPO/.herdr-swarm/arbiter.lock/pid" 2>/dev/null || true)
+  kill_tree "$KILLED_PID"
+  wait "$KILLED_PID" 2>/dev/null || true
+}
+no_gate_survivor() {
+  local n=0
+  while pgrep -f "$GATE_SLEEP" >/dev/null 2>&1 && (( n < 30 )); do sleep 0.1; n=$((n + 1)); done
+  ! pgrep -f "$GATE_SLEEP" >/dev/null 2>&1
+}
+if with_seeded_defect kill_tree 's/kill -9 "\${KILL_TREE_PIDS\[@\]}"/kill -9 "$1"/' \
+     'spawn_and_kill_drain; no_gate_survivor'; then
+  ok "seeded: killing the drain's pid alone leaves its gate running"
+else
+  bad "seeded: killing the drain's pid alone leaves its gate running (no teeth or rotted seed)"
+fi
+kill -9 "${KILL_TREE_PIDS[@]}" 2>/dev/null || true
+no_gate_survivor || pkill -9 -f "$GATE_SLEEP" 2>/dev/null || true
+rm -rf "$REPO/.herdr-swarm/arbiter.lock"
+
+spawn_and_kill_drain
 check "separate-process drain records its OWN pid in the lock" \
-  '[[ "$(cat "$REPO/.herdr-swarm/arbiter.lock/pid" 2>/dev/null)" == "$KILLED_PID" ]]'
-kill -9 "$KILLED_PID" 2>/dev/null || true
-wait "$KILLED_PID" 2>/dev/null || true
+  '[[ "$LOCK_PID_AT_KILL" == "$KILLED_PID" ]]'
+check "killing the drain's tree leaves no gate process behind" no_gate_survivor
 check "killed drain leaves the lock behind (stale holder)" \
   '[[ -d "$REPO/.herdr-swarm/arbiter.lock" ]]'
 arbiter_enqueue_and_drain 213 seat-k "$SHA_K" 2>/dev/null

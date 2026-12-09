@@ -17,6 +17,13 @@ pre-1.0: the public surface is not frozen.
   never blocks a ledger write; the field is simply left out.
 
 ### Fixed
+- A suite that dies before its summary is red on macOS too (VERDICT-4). Under `/bin/bash` 3.2 an unbound
+  variable or a failed `source` after a suite's EXIT trap made the suite exit 0 and `make test` print OK; every
+  suite with an EXIT trap now goes through `tests/helpers/sentinel.sh`, and one that never reaches `suite_done`
+  exits 1 with "suite ABORTED before its summary". Five `&& ok` checks in `tests/test_worktree.sh` gained a
+  failure branch. A missing `timeout(1)`, `jq` or tomllib-capable Python now fails the suite with a remedy
+  instead of skipping it, and `CONTRIBUTING.md` lists `timeout(1)`. The arbiter's killed-drain test ends the
+  drain's whole process tree, gate included, so the gate no longer outlives it and races the recovering drain.
 - A stale or unresolvable `ARCH DONE` anchor that stays visible in a pane is recorded once per (ticket, sha, kind)
   once its nudge has been delivered, instead of once per supervisor pass (DRIFT-DEDUP-1); one live ledger had held
   109 rows for 2 tickets. A nudge that is lost is retried on the next pass, and each row says whether it was
