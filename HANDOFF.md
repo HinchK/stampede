@@ -1,3 +1,26 @@
+# HANDOFF — VERDICT-4: an aborted suite is red (live)
+
+**Goal:** `maps/tickets/verdict-4-aborted-suite-is-red.md` — completion sentinel in every EXIT-trap suite, `&& ok` lines that can fail, `timeout(1)` / `jq` / tomllib as stated failures, the arbiter kill race closed.
+**Branch:** `verdict-4/aborted-suite-is-red` (off `main` @ `4d93758`). Pushed as a PR; nothing merges to `main` without the human.
+**Baseline:** `make test` on `main` — 39 suites green, per-suite counts recorded before any edit (arbiter 180, async_gate 155, cli 79, worktree 79…).
+
+## Tasks
+
+- [ ] 1. `tests/helpers/sentinel.sh` (`suite_trap`, `suite_done`) + every EXIT-trap suite routed through it
+- [ ] 2. `tests/test_suite_sentinel.sh`: seeded pairs — planted abort → non-zero, `make test` names the suite
+- [ ] 3. Failure branch on every `[[ … ]] && ok` line that lacks one; mutation re-runs on `test_worktree.sh` salvage + adoption
+- [ ] 4. `timeout(1)` / `jq` / tomllib: fail once with the remedy (`test_cli.sh`, `test_async_gate.sh` headless, 8 SKIP suites); `CONTRIBUTING.md`
+- [ ] 5. `test_arbiter.sh` lock-recovery: kill the drain's whole tree incl. gate child; seeded pair
+- [ ] 6. `CHANGELOG.md` `[Unreleased]` bullet; `make check` green, counts ≥ baseline
+- [ ] 7. PR; CI green on both legs (macOS leg actually ran)
+
+**Current task:** 1
+**Next action if interrupted:** run the suite of the last ticked task, then continue at the first unticked box. Exact-path commits only.
+
+Note: `lib/preflight.sh` already has a `timeout` row (`pf_check_timeout`, `:121`), so criterion 4's preflight row needs no code.
+
+---
+
 <!-- ARCHIVED: Historical audit handoff from 2026-10-09 (must-fix findings 1-5); preserved for provenance and context. -->
 
 # HANDOFF — audit must-fix 1 to 5
