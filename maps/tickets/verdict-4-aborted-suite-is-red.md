@@ -37,6 +37,8 @@ Why this ticket is first: every other ticket on the map is verified by `make che
 
 ## Done-Criteria
 
+*(Progress, 2026-12-09: the mechanism is landed on the branch as `6a3cfb5` — the helper `tests/helpers/suite-guard.sh` and its own suite, `tests/test_suite_guard.sh`, 20 assertions, two seeded pairs. The remaining criteria are the application across the suites. A probe corrected the Background: under bash 3.2 the unbound-variable and failed-source deaths carry a PENDING status of 0, so the trap sees rc=0 directly — the trap's last command was never the mechanism.)*
+
 1. One helper in `tests/helpers/`, named to match its neighbours, is used by every suite that has an EXIT trap: a flag set to 0 at the top, set to 1 as the last statement after the final `(( FAIL == 0 ))`, and a trap that exits 1 with "suite ABORTED before its summary" unless the flag is 1. A normal run keeps its exit status.
 2. Seeded pair for (1): a planted unbound variable in a scratch copy of one suite makes `/bin/bash` 3.2 exit non-zero, and `make test` names the suite. Use `tests/helpers/seed.sh` (`with_seeded_defect`) the way the existing pairs do.
 3. Every `[[ … ]] && ok "…"` line that has no failure branch gets one, starting with the two proven sites. The resolution lists any line left as it is and why.
