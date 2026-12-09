@@ -12,8 +12,10 @@ which seats can run). You never need more than one.
 ## 0. Make the demo your own repo
 
 Stampede supervises a *target* repo and profiles it fail-closed: it wants
-a git repo and a GitHub remote *name* (nothing is ever pushed). So copy
-the demo out of the Stampede checkout and give it both:
+a git repo, and either a GitHub remote *name* or a local-only profile
+(`REPO=""` and `REPO_LOCAL_ONLY=1`). The placeholder remote below is never
+pushed. So copy the demo out of the Stampede checkout and give it a commit
+and a remote:
 
 ```bash
 cp -r "$STAMPEDE/examples/demo-repo" /tmp/demo && cd /tmp/demo
@@ -88,8 +90,8 @@ re-verdict at a **new** sha. That loop is the product.
 
 Green verdicts queue for the arbiter. From the demo directory, create the
 integration ref once, then drain. A standalone `lib/arbiter.sh drain`
-re-tests the *combined* result only when `TEST_CMD` is set; with it unset
-the ref advances and no suite runs:
+re-tests the *combined* result only when `TEST_CMD` is runnable (set, and not
+`none` or `true`); otherwise the ref advances and no suite runs:
 
 ```bash
 "$STAMPEDE"/lib/arbiter.sh init-ref
@@ -97,9 +99,10 @@ TEST_CMD="make test" "$STAMPEDE"/lib/arbiter.sh drain
 "$STAMPEDE"/lib/arbiter.sh promote --confirm
 ```
 
-`promote --confirm` fast-forwards `main`. It refuses unless `--confirm`,
-`PROMOTE_CONFIRM=1`, or a session grant is present. It does not prompt.
-Only a human moves `main`.
+`promote --confirm` fast-forwards the base branch: the branch checked
+out in the demo, unless `BASE_BRANCH` is set. It refuses unless
+`--confirm`, `PROMOTE_CONFIRM=1`, or a session grant is present. It does
+not prompt. Only a human moves that branch.
 
 ## 6. Tear down
 

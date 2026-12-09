@@ -1,7 +1,7 @@
 # ADR 0015: Headless Batch Drain Mode and Unattended Safety Invariants
 
-- **Status**: Accepted
-- **Date**: 2026-09-24
+- **Status**: Accepted (Amended 2026-12-08)
+- **Date**: 2026-09-24 (Amended 2026-12-08)
 - **Deciders**: `arch`, `pm`, `looper`, `agy-docs`
 - **Consulted**: [ADR 0003: Dynamic Seating and Nonce Brief Delivery](0003-dynamic-seating-and-nonce-brief-delivery.md), [ADR 0006: Git Worktree Worker Isolation](0006-git-worktree-worker-isolation.md), [ADR 0008: Supervisor Worktree Suite Gating and Drift](0008-supervisor-worktree-suite-gating-and-drift.md), [ADR 0009: Arbiter Branch Integration and CAS Merge](0009-arbiter-branch-integration-and-cas-merge.md), [ADR 0012: Task Partitioning and Disjoint Dispatches](0012-task-partitioning-and-disjoint-dispatches.md), [ADR 0013: Asynchronous Supervisor Gate Jobs](0013-asynchronous-supervisor-gate-jobs.md), [ADR 0014: Arbiter Drain Automation](0014-arbiter-drain-automation.md), [HEADLESS-2 Design Research](../findings/headless-mode-design.md), [Wayfinder Map: Headless Run Mode](../../maps/headless-run-mode.md), Tickets HEADLESS-3 through HEADLESS-7
 
@@ -74,7 +74,7 @@ We adopted **Option A**, implemented across tickets HEADLESS-3 through HEADLESS-
 |                                   |                                               |
 |                    +--------------v--------------+                                |
 |                    |     worktree_provision      |                                |
-|                    |   (.herdr-swarm/worktrees)  |                                |
+|                    |   (once, before the loop)   |                                |
 |                    +--------------+--------------+                                |
 |                                   |                                               |
 |                    +--------------v--------------+                                |
@@ -90,8 +90,8 @@ We adopted **Option A**, implemented across tickets HEADLESS-3 through HEADLESS-
 |        +--------------------------+--------------------------+                    |
 |        | (green)                                             | (RED / drift)      |
 |  +-----v------------------+                    +-------------v-------------+      |
-|  | arbiter_enqueue_and_   |                    | Re-verdict Ceiling Check  |      |
-|  | drain (ADR 0014)       |                    | (attempts >= max_attempts)|      |
+|  | enqueue, then drain    |                    | Re-verdict Ceiling Check  |      |
+|  | (after each ticket)    |                    | (attempts >= max_attempts)|      |
 |  +------------------------+                    +-------------+-------------+      |
 |                                                              |                    |
 |                                            +-----------------+-----------------+  |
@@ -117,8 +117,8 @@ stampede headless [dir] [--max-tickets N] [--timeout M]
   - `--timeout M`: Global wall-clock timeout for the entire batch in seconds (default: `1800` / 30 minutes).
 - **Fail-Closed Profiling**: Calls `ensure_profile "$dir"` (`lib/profile.sh`) before any dispatch. If toolchain detection fails or tests are unrunnable, the batch aborts immediately.
 - **Supervisor Function Sourcing**: Sets `HEADLESS_MODE=1` and sources `loop-bot-herd.sh status` to inherit seat bindings, telemetry sessions, and gate functions directly without duplicating logic.
-- **Reviewer Loop Policy in Batch Mode**: The interactive reviewer loop is explicitly disabled (`CONFIG_REVIEW_LOOP=0`). Green verdicts route directly to `arbiter_enqueue_and_drain` (pre-REV-5 path). Quality is guaranteed by the Suite Gate and re-verdict ceilings; multi-round critique reviews are reserved for interactive mode or dedicated review sweeps.
-- **Worktree Isolation and Arbiter Integration**: Every headless worker operates in an isolated worktree provisioned via `worktree_provision "$seat_key"` (`lib/worktree.sh`) and tracked in `.herdr-swarm/seats.json` (v2 schema). This ensures `resolve_seat_gate()` detects the seat as isolated, enabling automatic enqueue to `swarm/<slug>/integration` upon a green verdict. Running workers on the root checkout is strictly refused.
+- **Reviewer Loop Policy in Batch Mode**: The interactive reviewer loop is explicitly disabled (`CONFIG_REVIEW_LOOP=0`). A green verdict takes the pre-REV-5 `ENQUEUE` path (`review_loop_on_gate_green` prints `ENQUEUE`, and the supervisor calls `arbiter_enqueue`). The candidate stays queued until `headless_drain_and_release` runs `arbiter_drain` after that ticket, and once more after the batch's last gate reap. Quality is guaranteed by the Suite Gate and re-verdict ceilings; multi-round critique reviews are reserved for interactive mode or dedicated review sweeps.
+- **Worktree Isolation and Arbiter Integration**: Every headless worker operates in one isolated worktree, provisioned once via `worktree_provision "$seat_key"` (`lib/worktree.sh`) before the ticket loop and tracked in `.herdr-swarm/seats.json` (v2 schema). `<seat-key>` is the roster key (`arch_1` when that seat is in the roster), so the directory is `.herdr-swarm/worktrees/<seat-key>` on `swarm/<slug>/<seat-key>`. This ensures `resolve_seat_gate()` detects the seat as isolated, so a green verdict can be enqueued. Running workers on the root checkout is strictly refused.
 - **Deterministic Queue Intake**: Iterates through `maps/tickets/*.md` sorted in lexical filename order, selecting tickets with frontmatter `status: backlog` or `status: queued`.
 - **Partition and Lease Protection**: Evaluates `partition_check` (`lib/partition.sh`). Status 0 (clear) and status 2 (exclusive-clear) proceed to `lease_acquire`; status 1 (partition collision) parks the ticket without dispatching.
 
@@ -138,7 +138,7 @@ stampede headless [dir] [--max-tickets N] [--timeout M]
 
 Under `HEADLESS_MODE=1`, `loop-bot-herd.sh` activates three headless seams while leaving interactive pane mode byte-identical:
 
-1. **Output Harvesting (`_headless_seat_output`)**: Scrapes output directly from `.herdr-swarm/logs/<seat>.log` using the exact same anchored regexes (`ARCH DONE #<ticket> <sha>`) as interactive scrollback scraping.
+1. **Output Harvesting (`_headless_seat_output`)**: Scrapes output directly from `.herdr-swarm/logs/headless-<seat>.log` (the worker name is the roster seat with a `headless-` prefix) using the exact same anchored regexes (`ARCH DONE #<ticket> <sha>`) as interactive scrollback scraping.
 2. **Critique and Feedback Delivery (`worker_feedback`)**: In pane mode, feedback is typed into the PTY. In headless mode, feedback writes a critique brief (`.herdr-swarm/briefs/<seat>-<ticket>-<sha>-<tag>.md`) and executes a new `headless_spawn` turn on the worker's existing worktree branch (reusing the REV-2 shape).
 3. **Durable Operator Notices (`looper_notice`)**: Replaces `herdr agent prompt looper` with timestamped, structured appends to `.herdr-swarm/headless-notices.log`.
 
@@ -152,7 +152,7 @@ Operating unattended without human oversight introduces three distinct blast rad
 |---|---|---|---|
 | **1. Runaway Re-Verdict Loops** | Repeated test failure or tree drift spawns continuous critique loops, burning API quotas. | Strict **Re-Verdict Ceiling** (`[headless] max_verdict_attempts`, default 2). Bounded by ticket failures. On breach, transitions to `DEAD_LETTER`, logs to `dead-letter.jsonl`, releases lease, and halts critique spawning. | [`lib/config.sh`](../../lib/config.sh), [`lib/headless.sh:headless_attempt_count`](../../lib/headless.sh), [`loop-bot-herd.sh:_headless_deadletter`](../../loop-bot-herd.sh) |
 | **2. Hanging Processes & Lease Starvation** | Vendor CLI freezes on network call or infinite loop, holding path lease and blocking queue. | Mandatory **Wall-Clock Timeout** on every spawn via `resolve_timeout` (`worker_timeout_s = 600`). Next-pass stale pidfile eviction via `headless_reap` using `kill -0` idiom. | [`lib/headless.sh:headless_spawn`](../../lib/headless.sh), [`lib/headless.sh:headless_reap`](../../lib/headless.sh) |
-| **3. Silent Swallowed Alerts** | Unattended failures or gate aborts produce no visible prompt or exit signal, hiding broken builds in CI. | Structured **Dead-Letter Logging** to `.herdr-swarm/dead-letter.jsonl`. Non-zero exit code (`1` on dead-letters, `3` on batch timeout) from `deadletter-check` and `stampede headless`. | [`lib/headless.sh:dead_letter_record`](../../lib/headless.sh), [`lib/cli/stampede-headless.sh`](../../lib/cli/stampede-headless.sh) |
+| **3. Silent Swallowed Alerts** | Unattended failures or gate aborts produce no visible prompt or exit signal, hiding broken builds in CI. | Structured **Dead-Letter Logging** to `.herdr-swarm/dead-letter.jsonl`. `deadletter-check` exits non-zero when its count is not zero. `stampede headless` exits `1` on a usage or configuration error, a dead-letter record from this run, or a dispatched ticket whose latest record is not green, and `3` when the batch wall clock stops the run before another dispatch and every ticket already dispatched concluded green. | [`lib/headless.sh:dead_letter_record`](../../lib/headless.sh), [`lib/cli/stampede-headless.sh`](../../lib/cli/stampede-headless.sh) |
 
 ---
 
@@ -168,3 +168,9 @@ Operating unattended without human oversight introduces three distinct blast rad
 ### Neutral / Trade-offs
 - **Reviewer Loop Bypassed in Batch**: To prioritize throughput and deterministic execution, `CONFIG_REVIEW_LOOP=0` bypasses the multi-round adversarial review loop in batch mode, relying on the Suite Gate and ceilings. Autonomous review rounds can be triggered interactively or via follow-up sweeps.
 - **Sequential Ticket Processing**: Within a single batch run, tickets are processed sequentially per worker seat rather than fanning out arbitrary parallel subprocesses, preserving machine stability and avoiding resource contention.
+
+## 7. Amendment (2026-12-08): Worker log name and batch exits
+
+HL-LEDGER-1 (`19135fe`) prefixes the headless worker with `headless-`, so the vendor log is `.herdr-swarm/logs/headless-<seat>.log`. Section 4.C names that path. The roster seat alone is not the filename.
+
+`deadletter-check` exits non-zero only when its counted records are not zero. `stampede headless` exits `0` when this run wrote no dead-letter record and every dispatched ticket concluded green, including when nothing was dispatched; `1` on a usage or configuration error, a dead-letter record from this run, or a dispatched ticket whose latest record is not green; and `3` when the batch wall clock stops the run before another dispatch and every ticket already dispatched concluded green. Section 5's hazard 3 row states that contract. Exit `3` is not a `deadletter-check` result. Intake remains `backlog` and `queued`, as section 4.A already says.

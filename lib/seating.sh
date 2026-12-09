@@ -244,7 +244,7 @@ seat_boot() { # SEAT_KEY TAB_ANCHOR SEAT_IDX [PREV_PANE]
     absent)
       needs_launch=1
       if (( seat_isolated )); then
-        step "Provisioning worktree for '${seat_name}' (swarm/${PROJECT_SLUG}/${seat_key})..."
+        step "Provisioning worktree for '${seat_name}' (swarm/${PROJECT_SLUG}/${seat_name})..."
         # SEAT-1 (amendment 4): a provisioning failure re-runs the SWEEP-1
         # reconciliation once before its retry — the sweep exists to clear
         # exactly the abandoned state that blocks provisioning.

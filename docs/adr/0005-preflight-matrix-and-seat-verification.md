@@ -1,7 +1,7 @@
 # ADR 0005: Preflight Dependency Matrix and Post-Seating Readiness Verification Gate
 
-- **Status**: Accepted
-- **Date**: 2026-09-19
+- **Status**: Accepted (Amended 2026-12-08)
+- **Date**: 2026-09-19 (Amended 2026-12-08)
 - **Deciders**: `arch`, `pm`, `looper`
 - **Consulted**: [T-008](../../maps/tickets/preflight-dependency-and-daemon-verification.md), [T-010](../../maps/tickets/seat-verification-protocol.md), [T-INT-4](../../maps/tickets/launcher-preflight-and-subcommands.md)
 
@@ -52,40 +52,42 @@ We adopted **Option C**. We established a rigorous two-stage gating architecture
             [Kickoff Execution]
 ```
 
-### A. Stage 1: The 9-Point Preflight Dependency Matrix (`lib/preflight.sh`)
-Before any workspace creation or pane mutation occurs, `preflight_run` executes a 9-point verification matrix:
+### A. Stage 1: The Preflight Dependency Matrix (`lib/preflight.sh`)
+Before any workspace creation or pane mutation occurs, `preflight_run` records these checks, in order:
 
-1. **Herdr Daemon Liveness**: Verifies the daemon is responsive via `herdr workspace list` (with up to 3 retries and 1s exponential backoff).
+1. **Herdr Daemon Liveness**: Verifies the daemon is responsive via `herdr workspace list` (up to 3 tries, one second apart).
 2. **`jq` Utility**: Confirms `jq` is installed for JSON parsing and ledger manipulation.
 3. **`git` Utility**: Confirms Git is installed.
-4. **`python3` & `tomllib`**: Verifies Python 3 is installed and has native `tomllib` support (Python 3.11+) for parsing `swarm.config.toml`.
-5. **GitHub CLI (`gh`)**: Confirms `gh` is installed.
-6. **GitHub Authentication (`gh auth status`)**: Validates active GitHub authentication to ensure remote operations and issues can be accessed.
-7. **Git Repository Worktree**: Verifies the target directory is an initialized Git repository (`git rev-parse --is-inside-work-tree`).
-8. **Agent CLI Runtimes**: Inspects availability of configured agent CLIs (`agy`, `claude`, `opencode`).
-9. **Test Suite Command**: Validates that the detected test command is runnable via `test_cmd_is_runnable`.
+4. **`python3` & `tomllib`**: Resolves a Python with native `tomllib` (`lib/pyenv.sh` `resolve_python`, Python 3.11+) for parsing `swarm.config.toml`.
+5. **`timeout(1)`**: Resolves a runnable `timeout` (`lib/common.sh` `resolve_timeout`). A missing bound is an error.
+6. **GitHub CLI and Authentication**: One check. Missing `gh`, or `gh` that fails `gh auth status`, is an error.
+7. **Agent CLI Runtimes**: Inspects `agy`, `claude`, and `opencode`. Absence is a warning, not an error.
+8. **Git Repository**: Verifies the working directory is a Git work tree (`git rev-parse --is-inside-work-tree`). Absence is a warning.
 
-If any mandatory check fails, the preflight engine formats human-actionable remediation hints (e.g. `brew install jq`, `gh auth login`, `pyenv install 3.11`) and halts with exit code 1.
+The suite command is not one of these checks. After preflight passes, the launcher calls `ensure_profile`, which refuses a missing or non-runnable `TEST_CMD` (`""`, `none`, `true`) before any workspace is created.
+
+If any error-level check fails, the preflight engine formats human-actionable remediation hints (e.g. `brew install jq`, `gh auth login`, `brew install python@3.12`) and the launcher halts with exit code 1.
 
 ### B. Stage 2: Post-Seating Readiness Verification Gate (`swarm_verify_seats`)
 Immediately after panes are allocated, agents started, briefs delivered via nonces, and `.herdr-swarm/seats.json` written, [`lib/lifecycle.sh`](../../lib/lifecycle.sh) executes `swarm_verify_seats`:
 
-1. **Ledger Resolution**: Reads the seated agents roster from `.herdr-swarm/seats.json` (falling back to the live workspace registry if necessary).
-2. **Agent Liveness Probe**: Confirms the agent exists in Herdr (`herdr agent get "$name"`).
-3. **State Settlement**: Blocks until the agent reaches an interactive settled state:
+1. **Ledger Resolution**: Reads `.herdr-swarm/seats.json` when that file's `workspace_id` matches the resolved workspace, or when no workspace was resolved. Otherwise it reads `herdr agent list` for that workspace.
+2. **Roster Comparison**: Every enabled seat in `swarm.config.toml` must appear in that roster. `critical` defaults to true for `looper`, `pm`, `arch_1`, and `arch` when the field is absent. A missing critical seat fails verification in every mode. A missing non-critical seat is a warning.
+3. **Agent Liveness Probe**: Confirms the agent exists in Herdr (`herdr agent get "$name"`). An agentless seat is checked with `herdr pane list`; a critical seat recorded agentless fails.
+4. **State Settlement**: `seat_wait_ready` waits on the pane for the brief anchor `STANDING BRIEF:` when `pane wait-output` exists and the seat's kind is neither `opencode` nor `claude`. Otherwise it waits with:
    ```bash
-   herdr agent wait "$name" --until "idle" --until "done" --timeout "$timeout_ms"
+   herdr agent wait "$name" --until idle --until done --until working --timeout "$timeout_ms"
    ```
-4. **Visual & Machine Reporting**: Prints per-seat status:
-   - Success: `✓ <name> (<kind> in <pane>): ready`
-   - Failure: `✖ <name>: <error/timeout>`
-5. **Fail-Closed Autonomous Policy**:
-   - In interactive mode, prints warnings if seats are unready.
-   - In autonomous queue mode (`a`), if core implementation seats (`arch`, `pm`) fail to settle within `timeout_ms` (default 30,000ms), the launcher **fails closed** and aborts execution immediately with exit code 1.
+   The default timeout is 30,000ms.
+5. **Visual Reporting**: A passing agent seat prints `✓ <name> (<kind> in <pane>): brief-ready` or `interactive-ready`, naming which wait passed. A present agentless pane prints `pane present`. A miss prints `✖ <name>: not ready within <ms>ms` (or `agent not registered` / `pane not present`).
+6. **Fail-Closed Policy** (the launcher, after `swarm_verify_seats` returns):
+   - A missing critical seat aborts the launch in every mode.
+   - When verification has already failed and no critical seat is missing, auto-queue mode (`a`) waits again on each seated critical seat for 2,000ms. Any failure aborts the launch. Non-critical failures do not.
+   - In every other mode, unreadiness is reported and the launch continues.
 
 The launcher also exposes this capability as an independent CLI subcommand:
 ```bash
-./herdr-loop-swarm.sh verify [dir]
+./herdr-loop-swarm.sh verify [dir] [ms]
 ```
 
 ---
@@ -99,4 +101,10 @@ The launcher also exposes this capability as an independent CLI subcommand:
 - **Clear Developer UX**: Color-coded CLI badges provide immediate visual feedback on dependency status and seat readiness.
 
 ### Negative / Trade-offs
-- **Startup Latency**: The verification steps introduce a slight delay (~1–2 seconds for preflight; 5–20 seconds for agents to load LLM contexts and signal `idle`). This latency is an intentional tradeoff for guaranteed correctness.
+- **Startup Latency**: The verification steps introduce a slight delay (~1–2 seconds for preflight; 5–20 seconds for agents to load LLM contexts and signal brief-ready, or `idle` / `done` / `working`). This latency is an intentional tradeoff for guaranteed correctness.
+
+## 6. Amendment (2026-12-08): What `preflight_run` and `swarm_verify_seats` do
+
+Section 4 named a 9-point matrix and an idle/done wait. `preflight_run` records eight checks: `timeout(1)` is one of them, GitHub CLI and `gh auth status` are one check, and agent CLIs and the git work tree are warnings. `test_cmd_is_runnable` runs in `ensure_profile`, which the launcher calls after preflight and before `herdr workspace create`.
+
+`seat_wait_ready` waits for `STANDING BRIEF:` on the pane when that wait is available and the kind is not `opencode` or `claude`; otherwise `herdr agent wait` accepts `idle`, `done`, and `working`. The success label is that signal's name. When verification fails and no critical seat is missing, mode `a` waits again on each seated critical seat for 2,000ms and aborts if one is still not ready. A critical seat missing from the roster aborts every mode, not only auto-queue, and the default critical keys are `looper`, `pm`, `arch_1`, and `arch`. `verify` takes an optional timeout in milliseconds (default 30000).

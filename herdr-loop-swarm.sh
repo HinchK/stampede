@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 #
 # herdr-loop-swarm: Next-Generation Multi-Agent Swarm Orchestrator
-# Coordinates AGY (Gemini), Claude Code, OpenCode (GLM-5.3), and Kultivait Local Proxy
-# Location: ~/Fun/stampede/herdr-loop-swarm.sh
+# Coordinates AGY (Gemini), Claude Code, and OpenCode (GLM-5.3).
+# An optional routing proxy is [proxy] in swarm.config.toml (off by default).
 
 set -euo pipefail
 
@@ -102,7 +102,7 @@ while [[ $# -gt 0 ]]; do
       cat <<EOF
 Usage: $(basename "$0") [up [dir]] [OPTIONS] | [dir] [OPTIONS] | status [dir] | verify [dir] [ms] | down [dir] [FLAGS]
 
-Autonomous Multi-Agent Orchestration Swarm (Herdr + AGY + Claude Code + OpenCode + Kultivait)
+Autonomous Multi-Agent Orchestration Swarm (Herdr + AGY + Claude Code + OpenCode)
 
 Subcommands:
   up (default)            Launch or re-attach the swarm for the current repo
@@ -203,7 +203,7 @@ write_env() {
 
 _clear
 printf '\n%s%s  ⚡ Herdr Loop Swarm — Autonomous Multi-Agent Orchestrator%s\n' "$BOLD" "$CYAN" "$RESET"
-printf '%s  AGY (Gemini) · Claude Code · OpenCode (GLM-5.3) · Kultivait Local Proxy%s\n\n' "$DIM" "$RESET"
+printf '%s  AGY (Gemini) · Claude Code · OpenCode (GLM-5.3)%s\n\n' "$DIM" "$RESET"
 
 # ──────────────────────────────────────────────────────────────────────────
 # Preflight: dependency and daemon verification (lib/preflight.sh)
@@ -357,8 +357,10 @@ if [[ "${PROXY_ENABLED:-false}" == "true" ]]; then
 fi
 
 # Canonical GitHub repository comes from the project profile (lib/profile.sh,
-# resolved fail-closed above — prefer upstream over origin, never a hardcoded
-# default). "none" means local-only operation; gh-dependent features degrade.
+# resolved fail-closed above). detect_repo honors a cached owner/repo slug,
+# then the upstream remote, then origin. An empty REPO is local-only
+# (REPO_LOCAL_ONLY=1); this line prints "none" for that empty value. A stored
+# REPO="none" is rejected before this line. With no slug, gh_sync exits.
 good "Target GitHub repository: ${REPO:-none}"
 
 # ──────────────────────────────────────────────────────────────────────────

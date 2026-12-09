@@ -17,14 +17,14 @@ any mix) in terminal panes and supervises them against a repository you
 choose. Workers claim tickets, implement in isolated git worktrees, and
 emit a one-line completion verdict. An independent supervisor re-runs
 **your real test suite** on the exact commit before believing them, and
-an arbiter re-tests combined results before anything integrates. Only
-you move `main`.
+an arbiter re-tests the combination when that test command is runnable.
+Only you move the base branch.
 
 ```
 you ──► seats workers ──► workers claim tickets in worktrees
         supervisor re-runs your suite on the exact commit (Suite Gate)
-        arbiter merges green shas, re-tests the combination
-you ◄── promote (the only hand on main)
+        arbiter merges green shas; re-tests when the test command is runnable
+you ◄── promote (the only hand on the base branch)
 ```
 
 Time budget: about 15 minutes from clone to first verdict.
@@ -66,13 +66,16 @@ no business verifying anything else.
 bin/stampede doctor
 ```
 
-One row per seat in `swarm.config.toml`: `OK` (provider found), `MISSING`
-(with an install pointer), or `SKIP` (seat disabled in config — never
-your problem). Then the standing dependency matrix: herdr daemon, jq,
-git, tomllib-capable Python, timeout(1), gh auth.
+One row per seat in `swarm.config.toml`: `OK` (primary provider found),
+`FALLBACK` (a later kind in the chain is usable), `MISSING` (with an
+install pointer), `BAD-KIND` (no registry entry for that kind), or `SKIP`
+(seat disabled in config — never your problem). Then the standing
+dependency matrix: herdr daemon, jq, git, tomllib-capable Python,
+timeout(1), gh auth, plus advisory rows for agent CLIs and whether the
+directory is a git work tree.
 
 Exit code is scriptable: `0` when every **enabled** seat's provider is
-usable, `1` otherwise. Fix the reds before seating — the launcher will
+usable and that matrix has no errors, `1` otherwise. Fix the reds before seating — the launcher will
 fail closed on the same problems, but doctor's table is faster to read.
 
 ## 4. Configure your seats
@@ -159,15 +162,17 @@ From `/tmp/demo` (the arbiter uses `$PWD`):
 
 ```bash
 "$HOME/stampede/lib/arbiter.sh" init-ref          # once; drain refuses if the ref is missing
-TEST_CMD="make test" "$HOME/stampede/lib/arbiter.sh" drain   # re-tests only when TEST_CMD is set
-"$HOME/stampede/lib/arbiter.sh" promote --confirm # fast-forwards main — refuses unless --confirm, PROMOTE_CONFIRM=1, or a grant
+TEST_CMD="make test" "$HOME/stampede/lib/arbiter.sh" drain   # re-tests only when TEST_CMD is runnable
+"$HOME/stampede/lib/arbiter.sh" promote --confirm # fast-forwards the checked-out base branch — refuses unless --confirm, PROMOTE_CONFIRM=1, or a grant
 ```
 
 `drain` never resolves conflicts (they bounce back to the worker) and
 never writes your base branch. A standalone drain re-runs the suite only
-when `TEST_CMD` is set; unset, the integration ref advances with no gate.
+when `TEST_CMD` is runnable (set, and not `none` or `true`); otherwise the
+integration ref advances with no gate.
 `promote` is yours: it refuses unless `--confirm`, `PROMOTE_CONFIRM=1`, or a
-session grant is present. It does not prompt. The human is the only hand on `main`.
+session grant is present. It does not prompt. The human is the only hand on
+the base branch (the root checkout's current branch, unless `BASE_BRANCH` is set).
 
 ## 9. Cross-provider review (optional lane)
 
@@ -273,32 +278,31 @@ bin/stampede headless /tmp/demo --max-tickets 3 --timeout 1200
 ```
 
 Under the hood, `stampede headless` executes an automated pipeline per ticket:
-1. **Intake & Partition Check**: Scans `maps/tickets/` for `status: backlog` or `status: queued`. Verifies that the ticket's `owns:` declaration does not overlap with any active ticket or existing lease in `.herdr-swarm/leases/`.
-2. **Ephemeral Worktree Provisioning**: Creates an isolated worktree at `.herdr-swarm/worktrees/<seat>` rooted on a fresh branch `swarm/<slug>/<seat>`.
-3. **Subprocess Dispatch**: Spawns the vendor CLI directly as a background subprocess (no Herdr pane). Delivers the ticket brief via argv pointer (`.herdr-swarm/state/channel/<seat>-brief.md`).
+1. **Intake & Partition Check**: Scans `maps/tickets/` for `status: backlog` or `status: queued`. Verifies that the ticket's `owns:` declaration does not overlap with any active ticket or existing lease in `.herdr-swarm/leases.json`.
+2. **Ephemeral Worktree Provisioning**: Creates one isolated worktree for the batch at `.herdr-swarm/worktrees/<seat-key>` on branch `swarm/<slug>/<seat-key>`. `<seat-key>` is the roster key `worktree_provision` receives (`arch_1` when that seat is in the roster). Every ticket reuses that worktree.
+3. **Subprocess Dispatch**: Spawns the vendor CLI directly as a background subprocess (no Herdr pane). Delivers the ticket file as an argv pointer (`BRIEF (file): <absolute path>`) and names a reply file under `.herdr-swarm/channel/<worker>-<nonce>.md`.
 4. **Suite Gate & In-Batch Critique**: Once the worker commits and emits `ARCH DONE #<ticket> <sha>`, the supervisor runs your real test suite. If the test fails (`RED`), headless mode feeds the error back to the worker in an automated critique turn (up to `max_verdict_attempts`, default 2).
-5. **CAS Arbiter Drain**: When the suite passes (`GREEN`), the arbiter acquires `.arbiter-drain.lock`, compare-and-swap merges the commit into `swarm/<slug>/integration`, releases the partition lease, and advances to the next ticket.
+5. **CAS Arbiter Drain**: After each ticket, records already queued are drained. A passing integration suite compare-and-swap merges that commit onto `swarm/<slug>/integration`, and leases are released for tickets that integrated. A conflict or an integration-suite `RED` leaves the ref and that lease unchanged. The batch then takes the next ticket.
 
 ### Command flags and configuration
 
 | Flag / Option | Default | Description |
 |---|---|---|
 | `[dir]` | `$PWD` | Target repository path |
-| `--max-tickets N` | `5` | Stop after draining $N$ tickets, even if more remain in the queue |
-| `--timeout M` | `1800` (30 min) | Whole-batch wall-clock timeout in seconds (POSIX exit code `124` or `3`) |
-| `--mode M` | `sequential` | Queue processing strategy |
+| `--max-tickets N` | `5` | Stop after $N$ dispatched tickets, even if more remain in the queue |
+| `--timeout M` | `1800` (30 min) | Whole-batch wall-clock timeout in seconds (exit `3` only when every dispatched ticket is already green) |
 
 Environment variable overrides (`emit_env_wins`) take precedence over `swarm.config.toml`:
 - `CONFIG_HEADLESS_MAX_ATTEMPTS`: Re-verdict retry ceiling before dead-lettering (default: `2`).
-- `CONFIG_HEADLESS_WORKER_TIMEOUT_S`: Per-worker wall-clock timeout in seconds (default: `900`).
+- `CONFIG_HEADLESS_WORKER_TIMEOUT_S`: Per-worker wall-clock timeout in seconds (default: `600`).
 - `HL_KILL_GRACE_S`: Grace period between SIGTERM and SIGKILL escalation (default: `5`).
 
 ### Exit codes (fail-closed CI contract)
 
 The command exits with deterministic status codes so automated pipelines can halt or alert immediately:
-- **`0`**: Success. All eligible tickets were drained green, or the backlog was already empty.
-- **`1`**: Dead-letter / failure. At least one ticket failed tests beyond the retry budget, crashed, or hit an unresolvable error.
-- **`3` / `124`**: Batch timeout. The whole-batch `--timeout` expired before completion.
+- **`0`**: Success. This run wrote no dead-letter record and every dispatched ticket concluded green, including when nothing was dispatched.
+- **`1`**: Dead-letter / failure. A usage or configuration error, a dead-letter record from this run, or a dispatched ticket whose latest record is not green.
+- **`3`**: The batch wall clock stopped the run before another dispatch, and every ticket already dispatched had concluded green.
 
 ### Dead-letter handling & diagnostics
 
@@ -306,10 +310,10 @@ When a worker crashes, tests remain red past the retry budget, or a ticket canno
 1. The ticket's partition lease is released so other tasks are not starved.
 2. A structured incident record is appended to `.herdr-swarm/dead-letter.jsonl`:
    ```json
-   {"ticket":"DEMO-1","seat":"arch-1","reason":"worker exited rc=1 without a verdict — worker log: /tmp/demo/.herdr-swarm/logs/arch-1.log","timestamp":1727730000}
+   {"ts":1727730000,"session":"<session>","ticket":"DEMO-1","sha":"<sha>","reason":"worker exited rc=1 without a verdict — worker log: /tmp/demo/.herdr-swarm/logs/headless-<seat>.log"}
    ```
 3. A human-readable alert is written to `.herdr-swarm/headless-notices.log` and printed to stderr.
-4. The exact failure reason and path to the raw vendor output log (`.herdr-swarm/logs/<seat>.log`) are displayed, allowing immediate root-cause inspection.
+4. The exact failure reason and path to the raw vendor output log (`.herdr-swarm/logs/headless-<seat>.log`) are displayed, allowing immediate root-cause inspection.
 
 ### Target repository requirements
 
@@ -320,11 +324,11 @@ Before running headless batch mode against a target repository, ensure three ope
    ```json
    {
      "$schema": "https://opencode.ai/config.json",
-     "model": "zai-coding-plan/glm-5.2"
+     "model": "zai-coding-plan/glm-5.3"
    }
    ```
 2. **Sandbox External Directory Permissions**:
-   Because workers run inside isolated worktrees (`.herdr-swarm/worktrees/<seat>`), but read ticket briefs and write channels in the root repository (`maps/tickets/`), sandbox permissions must allow external directory access:
+   Because workers run inside the batch worktree from step 2 (`.herdr-swarm/worktrees/<seat-key>`), but read ticket briefs and write channels in the root repository (`maps/tickets/`), sandbox permissions must allow external directory access:
    ```json
    {
      "permission": {
@@ -349,7 +353,7 @@ Before running headless batch mode against a target repository, ensure three ope
 | doctor row `MISSING` | that seat's CLI absent | install per the row's pointer, or disable the seat |
 | launcher aborts before seating | profile fail-closed (no remote / no test runner) | add remote or set `REPO`/`TEST_CMD` in `<target>/.herdr-swarm/profile.env` |
 | `verify` times out | agent still booting | re-run with a bigger timeout: `verify <dir> 60000` |
-| nothing integrates after a GREEN | arbiter is operator-invoked | `init-ref` once, then `drain` with `TEST_CMD` set |
+| nothing integrates after a GREEN | arbiter is operator-invoked | `init-ref` once, then `drain` with a runnable `TEST_CMD` |
 | `promote` refuses | by design | read the refusal, then re-run with `--confirm` |
 | headless worker dies in ~2s (`ProviderModelNotFoundError`) | target repo lacks model pin | set `"model"` in target repo `.opencode/opencode.json` |
 | headless worker fails (`auto-rejecting external_directory`) | sandbox rejects reading root `maps/tickets/` | set `"permission": {"external_directory": "allow"}` in `.opencode/opencode.json` |

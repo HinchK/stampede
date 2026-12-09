@@ -44,8 +44,8 @@ scripts/repo-state.sh [dir]                        # branch, last 10 commits, me
 # (dead pid / absent pane / merged branch), abandoned seats auto-commit into salvage/<slug>/<seat>-<ts>
 scripts/worktree-sweep.sh [dir] [--apply] [--force] [--swarm-only] [--slug <slug>]   # dry-run audit by default
 
-# Unattended batch (HEADLESS-6) — backlog tickets in/out, no Herdr panes; reviewer loop off in batch mode
-bin/stampede headless [dir] [--max-tickets N] [--timeout M]   # dispatch→gate→enqueue per ticket; dead-letter + non-zero exit on failures
+# Unattended batch (HEADLESS-6) — backlog and queued tickets in/out, no Herdr panes; reviewer loop off in batch mode
+bin/stampede headless [dir] [--max-tickets N] [--timeout M]   # dispatch→gate→enqueue per ticket, then drain queued records; dead-letter + non-zero exit on failures
 
 # Supervisor daemon
 ./loop-bot-herd.sh status          # control flags, verdict count, channel files
@@ -60,7 +60,7 @@ bash lib/profile.sh ensure <dir> 0          # fail-closed profile resolution (ex
 bash lib/profile.sh is-runnable "<test cmd>" # rejects "", none, true
 bash lib/worktree.sh provision <seat> <slug> [base] [dir]   # WORKTREE_ADOPT_BRANCHES=1 to adopt a stale branch
 bash lib/arbiter.sh enqueue <ticket> <seat> <sha> | enqueue-and-drain <ticket> <seat> <sha> | drain | promote [--pr] [--confirm] | grant-session [--ttl s] | revoke-session | init-ref [base] | pr-body <file>
-bash lib/partition.sh check <ticket.md> [repo] | lease acquire|release|list|reconcile | suggest <base> <branch> [repo] | drift-check <ticket> <owns> <base> <head> [repo]
+bash lib/partition.sh check <ticket.md> [repo] | can-dispatch <ticket.md> [repo] | lease acquire|release|list|reconcile | suggest <base> <branch> [repo] | drift-check <ticket> <owns> <base> <head> [repo] | overlaps <set_a> <set_b> [repo]
 bash lib/gh_sync.sh --dry-run            # ticket ↔ GitHub issue reconciliation (--apply to write)
 python3 lib/telemetry.py log <session> <event> <agent> <ticket> '<json>' --trace-dir <dir>
 python3 lib/telemetry.py stream <session> <trace-dir>
@@ -80,9 +80,12 @@ travel as `sys.argv`, never interpolated into Python source. Adding or removing 
 never hardcode a seat name in shell.
 
 **Profile is fail-closed.** `lib/profile.sh` detects `REPO`, `TEST_CMD`, `ECOSYSTEM`, `DOCS_DIR` from the target repo
-and caches them in `<target>/.herdr-swarm/profile.env`. With no GitHub remote or no detectable test runner it returns
-non-zero and the launcher aborts *before* any workspace mutation. `test_cmd_is_runnable` rejects `""`, `none` and
-`true`: a synthetic gate would green-light everything, which is the failure mode the whole design exists to prevent.
+and caches them in `<target>/.herdr-swarm/profile.env`. The launcher calls `ensure_profile` with the interactive flag
+on. On a terminal, a missing GitHub remote prompts for `owner/repo` or local-only (`REPO=""` and `REPO_LOCAL_ONLY=1`),
+and a missing suite prompts for a command. A stored `REPO="none"` is rejected, and `test_cmd_is_runnable` rejects
+`""`, `none` and `true`. Off a terminal, or when those facts stay unresolved, it returns non-zero and the launcher
+aborts *before* any workspace mutation. A synthetic gate would green-light everything, which is the failure mode the
+whole design exists to prevent.
 
 **Seating order matters.** `herdr agent start` has **no `--cwd`**; an agent inherits the cwd of the pane it starts in,
 and a pane's cwd is fixed at `herdr pane split --cwd`. So for an isolated seat the order is
@@ -91,9 +94,9 @@ explicit workspace-prefixed IDs (`wM:p5`); `pane split --current` resolves to th
 in the wrong workspace — never use it in scripts.
 
 **Two kinds of seat.** Seats without `worktree = true` run in the target repo root on its base branch. In this repo's `swarm.config.toml` the enabled ones are `looper`, `pm`, `gh`, `docs`, and `reviewer`; the telemetry stream pane runs there too. A new `stampede setup` sets `worktree = true` on every role except `looper`.
-Isolated seats (`worktree = true` in TOML — in this repo `arch_1`, `arch_2`, `helper`, and disabled `pi`) get `.herdr-swarm/worktrees/<seat>` on
-`swarm/<slug>/<seat>`, sharing the one object store. More concurrent workers means another `[seats.arch_N]` table, not
-new shell. Agent names are global across Herdr workspaces, so every seat is namespaced `<seat>-<slug>` via `slugify()`
+Isolated seats (`worktree = true` in TOML — in this repo `arch_1`, `arch_2`, `helper`, and disabled `pi`) get `.herdr-swarm/worktrees/<name>-<slug>` on
+`swarm/<slug>/<name>-<slug>`, sharing the one object store. `<name>` is the seat table's `name` (`arch-1` for `[seats.arch_1]` in this file). More concurrent workers means another `[seats.arch_N]` table, not
+new shell. Agent names are global across Herdr workspaces, so every seat is namespaced `<name>-<slug>` via `slugify()`
 in `lib/common.sh` (`^[a-z][a-z0-9_-]*$`).
 
 **Seat ledger.** `<target>/.herdr-swarm/seats.json` records each seat's pane, `worktree_dir`, `branch` and `isolated`
@@ -107,20 +110,20 @@ skipped or unverifiable verdict escalates to the human and must not be reported 
 agent's own claim that tests passed.
 
 **Integration pipeline.** A green verdict is enqueued to `lib/arbiter.sh` (`.herdr-swarm/integration.jsonl`). `drain`
-holds one lock, merges the **gated sha** (not the branch tip) onto `swarm/<slug>/integration` in its own detached
-worktree, runs the suite on the *combined* result, and only then advances the ref with a compare-and-swap
-(`update-ref <ref> <new> <expected-old>`). A plain `update-ref` silently loses concurrent updates; CAS rejects the
+holds one lock and merges the **gated sha** (not the branch tip) onto `swarm/<slug>/integration` in its own detached
+worktree. When `TEST_CMD` is runnable it runs the suite on the *combined* result and advances the ref with a compare-and-swap
+(`update-ref <ref> <new> <expected-old>`) only if that gate passes; with `TEST_CMD` unset, `none`, or `true`, the ref advances with no suite. A plain `update-ref` silently loses concurrent updates; CAS rejects the
 losers loudly. Conflicts are aborted and handed back to the worker — the arbiter never resolves them, never rebases a
 seat branch, and never writes the base branch. `main` moves only by human `promote`: `merge --ff-only` **run inside the
 root worktree**, or a PR. Moving a checked-out branch from outside its worktree leaves that checkout staging a reversal.
 
 **Partition and leases.** `lib/partition.sh` reads a comma-separated `owns:` line from a ticket's frontmatter (the
-frontmatter parser is line-based, so a YAML list would silently vanish) and refuses to co-dispatch tickets whose paths
+frontmatter parser is line-based; a YAML list is marked malformed and the dispatch is refused) and refuses to co-dispatch tickets whose paths
 overlap. A lease in `.herdr-swarm/leases.json` is held until the ticket **integrates**, not until its verdict is green —
 releasing at green would let the next worker branch from a base missing that work.
 
-**Libraries land before their callers.** Several libs ship and are unit-tested a milestone before anything calls them
-(`partition.sh` today; `arbiter.sh` until recently). Before assuming a behaviour is live, grep for a caller in
+**Libraries land before their callers.** A library can ship and be unit-tested before anything calls it
+(`lib/partition.sh` is called from `loop-bot-herd.sh` and `lib/cli/stampede-headless.sh`; `lib/arbiter.sh` from `loop-bot-herd.sh`). Before assuming a behaviour is live, grep for a caller in
 `herdr-loop-swarm.sh` / `loop-bot-herd.sh` — a passing suite does not mean the herd uses it.
 
 **Briefs travel as file paths.** `briefs/*.in.md` are templates rendered with project variables into
@@ -128,7 +131,8 @@ releasing at green would let the next worker branch from a base missing that wor
 `herdr agent prompt` saturates the PTY and silently truncates instructions.
 
 **Telemetry.** `lib/telemetry.py` writes JSONL events to `.herdr-swarm/traces/` and streams them as one-line ANSI
-badges in the Ops anchor pane.
+badges. A bounded launch shows them in the Logs tab `telemetry-stream` pane; a legacy unbounded install shows
+them in the Ops anchor pane.
 
 ## Working conventions
 

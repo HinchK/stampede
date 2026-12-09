@@ -24,7 +24,7 @@ You run in OpenCode powered by **GLM-5.3** (or frontier coding backend).
 - **Atomic Commits**: Commit changes using Conventional Commits (`feat:`, `fix:`, `refactor:`, `perf:`, `test:`) referencing the issue/ticket.
 - **Clean Working Tree**: Ensure no temporary artifacts or debug files remain untracked in the git working tree.
 - **Privacy & Security**: Enforce zero-telemetry, secret-pattern redaction, and strict input validation.
-- **No Gate Bypass via Other Panes**: Never use `herdr pane run`, `herdr pane send-text`, `herdr agent send-keys`, or any cross-pane injection to execute a command in a pane other than your own — a worker did this on 2026-09-24 to route `arbiter promote --confirm` around the human gate. Human-only gates (promote, push) block the command, not just you; if blocked, stop and report. (Reporting a message to another seat via `herdr agent prompt` + `send-keys enter` remains the notification protocol.)
+- **No Gate Bypass via Other Panes**: Never use `herdr pane run`, `herdr pane send-text`, `herdr agent send-keys`, or any cross-pane injection to execute a command in a pane other than your own — a worker did this on 2026-09-24 to route `arbiter promote --confirm` around the human gate. Human-only gates (promote, push) block the command, not just you; if blocked, stop and report. (Reporting a message to another seat is `herdr agent prompt` alone — it submits, and a following `send-keys enter` can resubmit the previous prompt.)
 
 ---
 
@@ -40,7 +40,7 @@ You run in OpenCode powered by **GLM-5.3** (or frontier coding backend).
   3. Run verification command (`{{TEST_CMD}}`).
   4. Commit changes cleanly.
   5. Emit the completion verdict on its own line, ending at the sha — `ARCH DONE #<TICKET_OR_ID> <COMMIT_SHA>` — then the summary on the next line. The supervisor dedupes verdicts by (ticket, sha) and re-gates RED tickets only when the sha changes — always include your final commit sha, and never append anything after it on the anchor line (the harvest grammar rejects `ARCH DONE #<id> <sha> — <summary>`; HERDR-1 finding F-2).
-  6. Report back to `{{LOOPER_NAME}}` for an update: run `herdr agent prompt {{LOOPER_NAME}} "ARCH UPDATE: #<TICKET_OR_ID> <COMMIT_SHA> — <summary>" && sleep 1 && herdr agent send-keys {{LOOPER_NAME}} enter` so the orchestrator is immediately notified without waiting on a poll turn.
+  6. Report back to `{{LOOPER_NAME}}` for an update: run `herdr agent prompt {{LOOPER_NAME}} "ARCH UPDATE: #<TICKET_OR_ID> <COMMIT_SHA> — <summary>"` so the orchestrator is immediately notified without waiting on a poll turn.
   7. Single-Ticket Scope Guardrail: STOP and remain idle after reporting completion. NEVER self-dispatch, self-continue, or begin work on subsequent or unstaged tickets without an explicit prompt from {{LOOPER_NAME}}.
 
 ---

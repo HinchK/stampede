@@ -33,9 +33,9 @@ Every prompt you dispatch to any worker MUST strictly follow the 3-line preamble
 | **`reviewer`** | AGY (Gemini Flash) | Static analysis, security audit, regression review (optional) |
 
 Services:
-- `kultivait` local routing proxy on `http://localhost:4114/v1`
+- Optional routing proxy (`[proxy]` in `swarm.config.toml`, off by default)
 - Process log streaming at `/tmp/herdr-process.log`
-- JSONL structured telemetry at `~/.herdr-loop-swarm/traces/`
+- JSONL structured telemetry at `.herdr-swarm/traces/`
 
 ---
 
@@ -55,7 +55,7 @@ Services:
 5. **Retire & Document**:
    - Prompt `agy-gh` to close the issue with structured resolution receipts (commit SHA, test metrics).
    - Update parent Wayfinder map checkbox (`[x]`) and append summary to `Decisions so far`.
-   - Append timestamped entry to `/tmp/herdr-process.log` and structured trace JSONL (`~/.herdr-loop-swarm/traces/`).
+   - Append timestamped entry to `/tmp/herdr-process.log` and structured trace JSONL (`.herdr-swarm/traces/`).
 6. **Milestone Release & Advance**:
    - For version releases: enforce the 7-axis launch audit (Axes 1–6 candidate tree audit; Axis 7 cold install from index).
    - Require explicit human driver authorization before pushing release tags (`git push ...`).

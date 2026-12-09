@@ -27,11 +27,15 @@ shell.
 
 **Profile is fail-closed.** Before any workspace mutation, `lib/profile.sh` detects the
 target repo's `REPO`, `ECOSYSTEM`, `TEST_CMD` and `DOCS_DIR` and caches them in
-`<target>/.herdr-swarm/profile.env`. No test runner (`test_cmd_is_runnable` rejects `""`,
-`none`, `true`) means no launch — a synthetic gate would green-light everything. A suite
-sees `PATH`, `HOME`, `CI=true`, its `TMPDIR` and nothing else of the pane's environment; a
-project that needs more (a `GOPATH`, a `VIRTUAL_ENV`) lists the names in `TOOLCHAIN_VARS`
-in that file.
+`<target>/.herdr-swarm/profile.env`. The launcher calls `ensure_profile` with the
+interactive flag on. On a terminal, a missing GitHub remote prompts for `owner/repo` or
+local-only (`REPO=""` and `REPO_LOCAL_ONLY=1`), and a missing suite prompts for a command.
+A stored `REPO="none"` is rejected, and `test_cmd_is_runnable` rejects `""`, `none` and
+`true`. Off a terminal, or when those facts stay unresolved, it returns non-zero and the
+launcher aborts before any workspace mutation. A synthetic gate would green-light
+everything. A suite sees `PATH`, `HOME`, `CI=true`, its `TMPDIR` and nothing else of the
+pane's environment; a project that needs more (a `GOPATH`, a `VIRTUAL_ENV`) lists the
+names in `TOOLCHAIN_VARS` in that file.
 
 **Seating order is a rule, not a preference.** `herdr agent start` has no `--cwd`, so an
 isolated seat must be provisioned before its pane exists: `lib/worktree.sh`
@@ -50,9 +54,11 @@ read from: Herdr panes in one mode, subprocess logs in the other (HEADLESS-4). E
 downstream of that seam — verdict harvest, the suite gate (`lib/common.sh` `gate_exec`,
 hermetic), the review loop (`lib/lifecycle.sh`), the arbiter queue — is identical code.
 
-**The integration line.** Green gates enqueue through `lib/arbiter.sh`, whose drain gates and
-integrates verified commits onto `swarm/<slug>/integration` (ADR 0019: one slug names seats,
-branches and the integration ref). Reaching the base branch is a human act — `arbiter_promote`
+**The integration line.** Green gates enqueue through `lib/arbiter.sh`. Drain merges each
+gated sha onto `swarm/<slug>/integration`: when `TEST_CMD` is runnable it runs the suite on
+the combined result and advances the ref only if that gate passes; with `TEST_CMD` unset,
+`none`, or `true`, the ref advances with no suite (ADR 0019: one slug names seats, branches
+and the integration ref). Reaching the base branch is a human act — `arbiter_promote`
 with or without `--pr`, or the time-boxed grant that `lib/cli/stampede-autopilot.sh` can mint.
 `lib/partition.sh` keeps concurrent seats disjoint (ticket `owns:` lines plus leases);
 `lib/attention.py` decides what the looper looks at next and throttles alerts;
@@ -73,7 +79,7 @@ with or without `--pr`, or the time-boxed grant that `lib/cli/stampede-autopilot
 | `cli/stampede-quota.sh` | cli | `stampede quota` — provider headroom readout |
 | `cli/stampede-setup.sh` | cli | `stampede setup` — guided config wizard |
 | `cli/stampede-status.sh` | cli | `stampede status --rich` — trust dashboard |
-| `cli/stampede-version.sh` | cli | `stampede version` — version + release status |
+| `cli/stampede-version.sh` | cli | `stampede version` — print VERSION and git describe |
 | `cli/stampede-worktree.sh` | cli | `stampede worktree` — audit/sweep worktrees |
 | `common.sh` | core | shared helpers: slugify, console output, gate_exec, timeouts, evidence, lock reaping |
 | `config.sh` | core | TOML → safely-quoted environment exports |
@@ -122,10 +128,10 @@ Touch it when integration ordering, the queue's JSONL records, or the promote ga
   - `arbiter_enqueue` — append a `(ticket, seat, sha)` queued record; refuses a sha another ticket holds (ARB-DUP-1).
   - `arbiter_enqueue_and_drain` — enqueue then drain in one call.
   - `arbiter_queued_count` — number of queued records.
-  - `arbiter_drain` — when `TEST_CMD` is runnable, gate each queued tip, then fast-forward the integration ref and record outcomes; with `TEST_CMD` unset, `none`, or `true`, advance the ref with no suite. Keeps going past conflicts (#172).
+  - `arbiter_drain` — when `TEST_CMD` is runnable, gate the combined tree (the queued sha when it already contains the integration tip, otherwise the `--no-ff` merge commit), then advance the integration ref with `update-ref <ref> <new> <expected-old>` and record outcomes; with `TEST_CMD` unset, `none`, or `true`, that same compare-and-swap runs with no suite. A record left `conflict` or `integration_red` is resolved and the pass continues; any other failure stops it (#172).
   - `arbiter_pr_body` — render the PR body file from queue history.
   - `arbiter_grant_session` / `arbiter_revoke_session` — time-boxed promote grant and its revocation.
-  - `arbiter_promote` — push integration to base (human gate; `--pr` opens a PR).
+  - `arbiter_promote` — fast-forward the base branch inside the root checkout (human gate; `--pr` pushes the integration branch and opens a PR).
   - `arbiter_init_ref` — create the integration ref at the base commit; refuses if the ref already exists.
 
 ### `lib/worktree.sh`
@@ -154,21 +160,23 @@ state) before removal. Touch it when seat isolation or teardown safety changes.
 
 ### `lib/partition.sh`
 
-Keeps concurrent seats off each other's files: `owns:` frontmatter parsing and overlap
-checks, the lease layer that makes dispatch exclusive, post-GREEN drift checking, and the
-`suggest` helper that drafts an `owns:` line from a diff. Touch it when dispatch blocking,
-leases, or owns semantics change.
+Keeps concurrent seats off each other's files: overlap checks on `owns:` lines, the
+lease layer that makes dispatch exclusive, post-GREEN drift checking, and the
+`suggest` helper that drafts an `owns:` line from a diff. Ticket frontmatter is read by
+`lib/tickets.py` (ELIG-1); this file keeps the overlap maths and the leases. Touch it when
+dispatch blocking, leases, or owns semantics change.
 
-- **Consumers:** `loop-bot-herd.sh` (dispatch guard, release pass), `lib/headless.sh`.
+- **Consumers:** `loop-bot-herd.sh` (dispatch guard, release pass), `lib/cli/stampede-headless.sh`
+  (`partition_check`, `lease_acquire`, `lease_release`).
   Tests: `test_partition.sh`, `test_setup.sh`, `test_standby.sh`.
 - **Contract:** sourced; directly executable — `lib/partition.sh check | can-dispatch |
   lease acquire|release|list|reconcile | suggest | drift-check | overlaps …`. Nine
   underscore helpers (not surface).
 - **Public functions:**
-  - `owns_normalize` / `owns_parse_line` / `owns_parse_ticket` — parse and normalize owns entries.
+  - `owns_normalize` / `owns_parse_line` — normalize one owns entry, and parse a comma-separated owns line. Ticket files are read by `lib/tickets.py record`.
   - `owns_entry_overlaps` / `owns_overlaps` — path-overlap predicates (entries and whole lines).
-  - `partition_check` — block a candidate ticket against active tickets and open blockers.
-  - `ticket_blockers_open` — unresolved `deps:` check.
+  - `partition_check` — block a candidate ticket against live leases and active ticket `owns:` claims.
+  - `ticket_blockers_open` — shell shim: `blocked_by:` / `depends_on:` ids whose category is not terminal. Headless asks `lib/tickets.py eligible`, which also keeps a terminal blocker open (other than `superseded`) while the integration ledger's last row for it is neither `integrated` nor `promoted`.
   - `lease_acquire` / `lease_release` / `lease_list` / `lease_reconcile` — the exclusive-dispatch lease layer over `leases.json`.
   - `partition_drift_check` — after GREEN, record files touched outside the ticket's owns.
   - `partition_suggest` — propose an owns line from a ticket's diff.
@@ -205,7 +213,8 @@ positioning for seats. Touch it only when pane layout changes.
 - **Public functions:**
   - `split_pane` — split a pane (direction, ratio, cwd).
   - `tab_by_label` — find or create a labeled tab in a workspace.
-  - `check_and_relocate_geometry` — assert/repair the expected pane arrangement.
+  - `check_and_relocate_geometry` — no-op (`return 0`). A rescue tab per cramped pane left an empty shell, so the check no longer moves panes.
+  - `enforce_tab_pane_limit WS_ID [MAX_PANES]` — count live panes per tab; name every tab over the cap (default 4) on stderr and return 1. Read-only: it never moves or closes panes.
 
 ### `lib/mirror.sh`
 
@@ -296,8 +305,8 @@ their validation change.
 - **Consumers:** `herdr-loop-swarm.sh`, `loop-bot-herd.sh`, `lib/briefs.sh`,
   `lib/lifecycle.sh`, `lib/providers.sh`, `lib/quota.sh`, `lib/standby.sh`, the
   `lib/cli/stampede-*` wrappers. Tests: `test_config.sh`, `test_cli_init.sh`, `test_quota.sh`.
-- **Contract:** sourced; directly executable — `lib/config.sh get <path> | seats | dump |--dump-env
-  [slug] | plan |--plan [slug] | markdown [slug] [config]` (default: dump). One underscore helper.
+- **Contract:** sourced; directly executable — `lib/config.sh [get <path>|seats|dump|--dump-env
+  [slug]|plan|--plan [slug]|markdown [slug]] [config.toml]` (default: dump). One underscore helper.
 - **Public functions:**
   - `config_get` — read one config value by dotted key (bools render as `true`/`false`).
   - `config_get_seats` — the seat roster with per-seat properties.
@@ -321,8 +330,8 @@ Touch it when target-repo detection or gate runnability rules change.
   - `save_profile_var` / `read_profile_var` — profile.env read/write.
   - `detect_repo` / `detect_ecosystem` / `detect_test_cmd` / `detect_docs_dir` — one detection each.
   - `test_cmd_is_runnable` — rejects `""`, `none`, `true` (the synthetic-gate guard).
-  - `prompt_test_cmd` — interactive confirmation of a detected suite command.
-  - `ensure_profile` — the fail-closed entry: resolve everything or exit non-zero.
+  - `prompt_test_cmd` — ask for a suite command when detection finds none; `""`, `none`, and `true` are refused.
+  - `ensure_profile` — the fail-closed entry: on a terminal, prompt when the repo or suite is missing; otherwise return non-zero.
 
 ### `lib/providers.sh`
 
@@ -338,7 +347,7 @@ Touch it when a provider CLI changes or a kind is added.
   - `providers_list_kinds` / `providers_kind_binary` / `providers_kind_remediation` — enumerate and explain kinds.
   - `providers_kind_probe` — is a kind installed and healthy.
   - `providers_resolve_chain` / `providers_healthy_chain` — ordered fallback chains.
-  - `providers_check_opencode_models` / `providers_opencode_model_matches` / `providers_opencode_tracked` / `providers_write_opencode_model` — opencode model listing and pinning.
+  - `providers_check_opencode_models` / `providers_opencode_model_matches` / `providers_opencode_tracked` / `providers_write_opencode_model` — opencode model listing and pinning. `providers_write_opencode_model_file` sets `model` in one config file. `providers_pin_untracked_model` writes that file and calls `providers_exclude_runtime`, which hides the path in `info/exclude`. A tracked `opencode.jsonc` whose model differs is left untouched and the pin is refused. A tracked `opencode.json` whose model differs is left untouched and the pin is written to an untracked `opencode.jsonc`.
   - `providers_start_agent` — launch one agent in its pane.
   - `providers_seats_from_config` — seat roster with kinds, for planners.
 
@@ -350,16 +359,19 @@ onboarding flow or config authoring changes.
 
 - **Consumers:** `lib/cli/stampede-setup.sh`; compiled by `make lint` (`py_compile`).
   Tests: `test_setup.sh` (via suite), `test_seat_missing.sh`.
-- **Contract:** executed — `python3 lib/setup.py <repo> [--non-interactive] [--force]
-  [--launcher PATH] [--attention quiet|medium|loud] [--provider ROLE=KIND …]`.
+- **Contract:** executed — `python3 lib/setup.py <root> <repo> [--non-interactive] [--force]
+  [--launcher PATH] [--attention quiet|medium|loud] [--provider ROLE=KIND …]
+  [--model ROLE=MODEL …] [--pm-count N] [--architect-count N]`. `stampede setup` passes the
+  orchestrator root as the first argument; the parser reads the rest (`sys.argv[2:]`).
 - **Public functions:** `ask`, `parse_assignments`, `probe`, `listed_models`,
   `append_table`, `cost_tier`, `best_listed_model`, `render_config`, `stage`, `main` —
   the wizard's prompt/parse/probe/render pipeline.
 
 ### `lib/roles.py`
 
-Canonical seat-role vocabulary (`pm`, `architect`, `looper`, `docs`, `gh`, `reviewer`,
-`helper`), normalizing legacy names. Touch it only when roles are added or renamed.
+Canonical seat-role vocabulary (`pm`, `architect`, `looper`, `docs`, `gh`,
+`helper`), normalizing legacy names. A reviewer whose role equals its key stays
+custom. Touch it only when roles are added or renamed.
 
 - **Consumers:** `lib/setup.py` (`from roles import seat_role, seat_roles`); compiled by
   `make lint`. Tests: `test_attention.py` (role normalization cases).
@@ -390,9 +402,9 @@ git work tree (advisory). It also holds startup hygiene (HYG-1), the clearances
 the launcher applies once those checks pass. Touch it when dependencies, remedies, or what a
 boot clears change.
 
-- **Consumers:** `herdr-loop-swarm.sh`, `lib/cli/stampede-doctor.sh`,
-  `lib/cli/stampede-autopilot.sh`, `lib/cli/stampede-init.sh`. Tests: the doctor suites for
-  the checks; `test_preflight_hygiene.sh` for hygiene.
+- **Consumers:** `herdr-loop-swarm.sh` and `lib/cli/stampede-doctor.sh`
+  (`preflight_run`). Tests: the doctor suites for the checks;
+  `test_preflight_hygiene.sh` for hygiene.
 - **Contract:** sourced for its `pf_*` primitives; directly executable —
   `lib/preflight.sh [--quiet] [--json]`. Three underscore helpers (not surface).
 - **Public functions:**
@@ -418,7 +430,7 @@ Shared utilities everything sources: slugify, session ids, the hermetic gate exe
 its bound, timeout resolution, evidence hashing. Touch it rarely and carefully — everything
 depends on it.
 
-- **Consumers:** sourced by 16 shell entry points (`herdr-loop-swarm.sh`,
+- **Consumers:** sourced by 17 shell entry points (`herdr-loop-swarm.sh`,
   `loop-bot-herd.sh`, `scripts/worktree-sweep.sh`, and the lib modules). Tests:
   `test_gate_hermetic.sh` for the gate itself; `test_console_helpers.sh` for the console
   helpers; `test_preflight_hygiene.sh` for `lock_reap_stale`; `test_async_gate.sh`,
@@ -431,15 +443,15 @@ depends on it.
   - `say` / `step` / `note` / `warn` / `good` / `bad` — the console vocabulary: plain line,
     step bullet, dim note, warning, success, failure (`bad` writes to stderr). Each is
     defined only when the caller has not already defined it (SEATMOD-2): a sourced file
-    replaces same-named functions, and `bad` is the failure counter in a dozen test suites.
+    replaces same-named functions, and `bad` is the failure counter in the shell test suites that define it.
   - `telemetry_session_id` — stable per-project session id.
   - `herdr_has_wait_output` — capability probe for herdr read flags.
   - `gate_exec DIR TMPDIR SECONDS CMD [PROFILE]` — run `sh -c CMD` in DIR under an explicit
     allowlist: `PATH`, `HOME`, `CI=true`, the `TMPDIR` passed, and the toolchain variables
     the profile approves (ARB-HERM-1, GATE-HERM-2, #164). Exit 124 expired, 125 no runner
     or runner failed, 126/127 cannot execute or not found, 128+N died by signal, and 127
-    when DIR is missing. The gate log's first line is always the suite's; the line naming
-    the profile comes last.
+    when DIR is missing. The line naming the profile is written after the suite, so it
+    comes last.
   - `resolve_gate_timeout` — the gate's bound, in order: `TIMEOUT_BIN` (strict), `timeout`,
     `gtimeout`, then `lib/gate_timeout.py`. Or the remedy and rc 1, which callers must
     treat as "this gate cannot run" and never as a verdict.
@@ -475,8 +487,8 @@ timeout wherever the callers observe it.
 
 ### `lib/tickets.py`
 
-The one Ticket Eligibility module (ELIG-1, ADR 0020): the ticket-frontmatter parser and the
-dispatchable rule that partition and headless share. Touch it only when the status
+The one Ticket Eligibility module (ELIG-1, ADR 0020): the ticket-frontmatter parser.
+Headless asks `eligible`; partition asks `record` and `claims`. Touch it only when the status
 vocabulary or the eligibility rules change, and together with `CONTEXT.md` §16.
 
 - **Consumers:** `lib/partition.sh`, `lib/cli/stampede-headless.sh`. Tests:
@@ -484,7 +496,10 @@ vocabulary or the eligibility rules change, and together with `CONTEXT.md` §16.
 - **Contract:** executed. `record ID_OR_FILE --repo DIR` prints the parsed frontmatter as
   one JSON object (rc 0 found, 1 not). `eligible ID_OR_FILE --mode MODE --seat NAME --repo
   DIR` prints `eligible` or `ineligible: REASON` (rc 0, 1, and 2 for no such ticket).
-  `claims --repo DIR` lists every ticket holding its `owns:` paths.
+  `claims --repo DIR` lists every ticket holding its `owns:` paths. `eligible` keeps a
+  `blocked_by:` or `depends_on:` id open when that ticket is missing, not terminal, or
+  terminal (other than `superseded`) with an integration-ledger last row that is neither
+  `integrated` nor `promoted`.
 
 ### `lib/mirror_plan.py`
 
@@ -517,7 +532,7 @@ dispatch selection or alert policy changes.
   `test_attention.py`, `test_attention.sh`, `test_autopilot.sh`.
 - **Contract:** executed — `python3 lib/attention.py mode|event|resume|next <repo> [values…]`
   (`next` accepts only `auto`). State lives in `<repo>/.herdr-swarm/attention.json`.
-  Thirteen private methods (not surface).
+  Twelve private methods, plus `_agy_failure_message` (not surface).
 - **Public surface:** class `Attention(repo)` — `mode`, `set_mode`, `is_paused`, `resume`,
   `seat_ready`, `seat_has_outstanding_work`, `profile_value`, `github_repo`, `gate_ready`,
   `issue`, `issue_ready`, `list_issues`, `map_body`, `map_tickets`, `local_ticket_path`,
@@ -532,14 +547,15 @@ Touch it when batch execution or dead-letter policy changes.
 
 - **Consumers:** `loop-bot-herd.sh` (headless-mode seams), `lib/cli/stampede-headless.sh`.
   Tests: `test_headless.sh`, `test_async_gate.sh`, `test_cli.sh`.
-- **Contract:** sourced (its functions drive the batch loop); no CLI of its own — the
-  wrapper is the entry. One underscore helper.
+- **Contract:** sourced (its functions drive the batch loop); directly executable —
+  `lib/headless.sh spawn <worker> <brief> <worktree> [kind] | status <worker> | kill <worker> [sig] | reap | deadletter-check <session> [state-dir] [since-index]`.
+  The batch users run is `stampede headless`. One underscore helper.
 - **Public functions:**
   - `headless_spawn` — spawn a worker subprocess for a ticket (pidfile + log).
   - `headless_status` / `headless_kill` / `headless_reap` — lifecycle of one worker.
   - `headless_attempt_count` — a ticket's conclusive-failure count from the session log.
   - `headless_deadletter_due` / `dead_letter_record` / `headless_deadletter_count` — the dead-letter queue.
-  - `headless_drain_and_release` — enqueue, drain, release the lease for a finished ticket.
+  - `headless_drain_and_release` — drain records already queued, then release leases whose tickets integrated.
 
 ### `lib/briefs.sh`
 
@@ -555,13 +571,14 @@ their delivery protocol change.
 - **Public functions:**
   - `substitute_template` — argv-safe template substitution (values never become Python source).
   - `render_all_briefs` — render the full set for a target dir + slug.
-  - `deliver_brief_nonce` — prompt a seat with the brief path until it acknowledges the nonce.
+  - `deliver_brief_nonce` — one `herdr agent prompt` with the brief path (`--wait` when that flag exists). No Enter follow-up; failures return 1.
 
 ### `lib/telemetry.py`
 
 Local-only event log: structured JSONL under `.herdr-swarm/traces/` plus the live ANSI
-stream the Ops pane shows. Zero network — nothing leaves the machine. Touch it when event
-shapes or the stream display change.
+stream. A bounded launch shows it in the Logs tab `telemetry-stream` pane; a legacy
+unbounded install shows it in the Ops anchor. Zero network — nothing leaves the machine.
+Touch it when event shapes or the stream display change.
 
 - **Consumers:** `herdr-loop-swarm.sh`, `loop-bot-herd.sh`, `lib/arbiter.sh`,
   `lib/cli/stampede-quota.sh`; compiled by `make lint`. Tests: `test_telemetry.sh`.
@@ -599,7 +616,7 @@ sync rules change.
 - **Consumers:** human-run directly (no runtime consumer); sources `lib/profile.sh` for
   the repo slug. Tests: `test_gh_sync.sh` (fake `gh`), `test_repo_state.sh`.
 - **Contract:** executed — `lib/gh_sync.sh [--dry-run] [--apply|--sync] [--repo OWNER/REPO]
-  [--target-dir DIR] [--direction push|pull|both] [--ticket ID_OR_FILE] [--json]`
+  [--target-dir DIR] [--direction push|pull|both] [--ticket ID_OR_FILE] [--json] [--quiet]`
   (default: dry-run).
 - **Public surface:** `show_help`; the reconciliation engine is the script's `main` flow
   (not function surface).
@@ -612,17 +629,18 @@ arguments. Each wrapper is deliberately thin — policy lives in the module bene
 
 ### `lib/cli/stampede-arbiter.sh`
 - **Command:** `stampede arbiter [dir] <subcommand> [args…]`
-- **Purpose:** human wrapper on `lib/arbiter.sh` — `drain`, `promote`, `enqueue`,
-  `pr-body`, enforcing execution against the right target repo.
+- **Purpose:** human wrapper on `lib/arbiter.sh` — `init-ref`, `drain`, `promote`,
+  `enqueue`, `enqueue-and-drain`, `grant-session`, `revoke-session`, `pr-body`,
+  enforcing execution against the right target repo.
 - **Public function:** `stampede_cmd_arbiter`.
 
 ### `lib/cli/stampede-attention.sh`
-- **Command:** `stampede attention [dir] [mode|event|resume|next …]`
+- **Command:** `stampede attention [dir] [quiet|medium|loud|resume TICKET|next [auto]]`
 - **Purpose:** front-end for reading and steering the attention policy state.
 - **Public function:** `stampede_cmd_attention`.
 
 ### `lib/cli/stampede-autopilot.sh`
-- **Command:** `stampede autopilot [dir] on|off|status`
+- **Command:** `stampede autopilot [dir] on|off|status [--ttl SECONDS]`
 - **Purpose:** compose existing switches into fast local integration — quiet attention,
   deterministic intake, per-pass drains, a TTL'd promote grant; `off` restores.
 - **Public function:** `stampede_cmd_autopilot`.
@@ -635,12 +653,13 @@ arguments. Each wrapper is deliberately thin — policy lives in the module bene
 
 ### `lib/cli/stampede-headless.sh`
 - **Command:** `stampede headless [dir] [--max-tickets N] [--timeout M]`
-- **Purpose:** the unattended batch: dispatch→gate→enqueue per backlog ticket, no panes;
-  dead-letters failures and exits non-zero on them.
+- **Purpose:** the unattended batch: dispatch→gate→enqueue per backlog or queued ticket, then drain
+  records already queued and release integrated leases; no panes; dead-letters failures and exits
+  non-zero on them.
 - **Public function:** `stampede_cmd_headless`.
 
 ### `lib/cli/stampede-init.sh`
-- **Command:** `stampede init [dir] [--force] [--preset name]`
+- **Command:** `stampede init [dir] [--non-interactive] [--preset minimal|standard] [--kinds kind1,kind2] [--force]`
 - **Purpose:** generate a valid project-local `swarm.config.toml` from detected runtimes
   and presets.
 - **Public function:** `stampede_cmd_init`.
@@ -651,7 +670,7 @@ arguments. Each wrapper is deliberately thin — policy lives in the module bene
 - **Public function:** `stampede_cmd_mirror`.
 
 ### `lib/cli/stampede-quota.sh`
-- **Command:** `stampede quota [dir] [--json]`
+- **Command:** `stampede quota`
 - **Purpose:** print provider account headroom across configured backends. One underscore
   helper.
 - **Public function:** `stampede_cmd_quota`.
@@ -662,18 +681,19 @@ arguments. Each wrapper is deliberately thin — policy lives in the module bene
 - **Public function:** `stampede_cmd_setup`.
 
 ### `lib/cli/stampede-status.sh`
-- **Command:** `stampede status --rich [dir] [--json]`
+- **Command:** `stampede status --rich [--json] [--window DAYS] [dir]`
 - **Purpose:** the session trust dashboard — activity, event counters, worker states,
   trust-tax — read from traces. Five underscore helpers.
 - **Public function:** `stampede_cmd_status`.
 
 ### `lib/cli/stampede-version.sh`
-- **Command:** `stampede version [--check]`
-- **Purpose:** print the version, verify VERSION ↔ CHANGELOG ↔ tags alignment (PUB-5).
+- **Command:** `stampede version`
+- **Purpose:** print the semver from `VERSION`, plus `git describe --tags --always
+  --dirty` when the checkout is a git repository. Changelog alignment is `make version-check`.
 - **Public function:** `stampede_cmd_version`.
 
 ### `lib/cli/stampede-worktree.sh`
-- **Command:** `stampede worktree [dir] [--apply] [--force] [--base <ref>]`
+- **Command:** `stampede worktree [dir] [--apply] [--force] [--swarm-only] [--slug <slug>] [--base <ref>]`
 - **Purpose:** audit and safely prune registered worktrees; dispatches to
   `scripts/worktree-sweep.sh`.
 - **Public function:** `stampede_cmd_worktree`.

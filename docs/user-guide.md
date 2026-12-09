@@ -7,10 +7,11 @@ run the arbiter yourself.
 
 ## Set up a repository
 
-Install Herdr, Git, `jq`, a Python with `tomllib`, `timeout(1)`, GitHub CLI,
-and the harnesses you want to use. AGY is required for the looper in this
-release. Claude and OpenCode are recommended for the initial PM and architect
-seats; setup can assign installed frontier harnesses to those roles instead.
+Install Herdr, Git, `jq`, a Python with `tomllib`, `timeout(1)`, an
+authenticated GitHub CLI, and the harnesses you want to use. AGY is required
+for the looper in this release. Claude and OpenCode are recommended for the
+initial PM and architect seats; setup can assign installed frontier harnesses
+to those roles instead.
 Local model detection is deferred.
 The target Git repository needs an initial commit so isolated seats can branch
 from `HEAD`.
@@ -46,8 +47,9 @@ Use the path chosen during setup:
 ```
 
 The first launch builds the Herdr layout, seats the chosen model agents
-(including the bounded looper), starts the supervisor, and opens model-free
-worklog, troubleshooting, and handoff panes in Ops. Each looper decision
+(including the bounded looper), and opens model-free panes in the Logs tab:
+telemetry, the supervisor, the worklog, and the handoff tail. With `[proxy]`
+enabled, the proxy pane takes the handoff cell. Each looper decision
 uses one fresh, bounded AGY call from durable state; the Herdr agent seat
 persists while the swarm is up. Usage is recorded in
 `.herdr-swarm/looper-usage.jsonl`. A repeated launch reuses managed panes
@@ -80,8 +82,8 @@ see [The worktree sweep](#the-worktree-sweep).
 
 ### What every launch does
 
-1. **Checks the toolchain** (Herdr, `jq`, Git, Python, `timeout(1)`, GitHub
-   CLI) and stops if a required piece is missing.
+1. **Checks the toolchain** (Herdr, `jq`, Git, Python, `timeout(1)`, an
+   authenticated GitHub CLI) and stops if a required piece is missing.
 2. **Clears stale startup state.** Locks left behind by a crashed process
    are broken, and empty test scratch directories are removed. See
    [Startup hygiene](#startup-hygiene).
@@ -91,8 +93,8 @@ see [The worktree sweep](#the-worktree-sweep).
 4. **Seats each agent.** A seat that is running is kept. A seat that crashed
    or never finished starting is started again. See
    [Seat recovery](#seat-recovery).
-5. **Starts the supervisor** and the model-free worklog, troubleshooting,
-   and handoff panes.
+5. **Starts the supervisor** in the Logs tab, beside the model-free telemetry,
+   worklog, and handoff panes (the proxy pane when `[proxy]` is enabled).
 
 A step that cannot finish safely stops the launch. Stampede never continues
 with a half-built swarm. See [When startup stops](#when-startup-stops).
@@ -144,7 +146,8 @@ stampede worktree /path/to/your/repo --swarm-only    # the launch's scope
 
 Add `--slug <project-slug>` to `--swarm-only` when `[swarm] name` in
 `swarm.config.toml` differs from the repository's directory name. Without
-it the sweep derives the slug from the directory name.
+`--slug`, the sweep uses `PROJECT_SLUG` when that is set, and otherwise
+the slugified directory name.
 
 `stampede worktree /path/to/your/repo --apply --force` without
 `--swarm-only` is the manual sweep. It removes clean merged worktrees, and
@@ -155,7 +158,9 @@ launch does that, and only for a dead seat.
 
 ### Where saved work goes
 
-A save puts the worktree's final state in two places:
+A save puts the worktree's final state in two places. `<seat>` is the
+worktree directory's basename: the namespaced agent name
+(`arch-1-<project-slug>` for `[seats.arch_1]`).
 
 - **A salvage branch**, `salvage/<project-slug>/<seat>-<timestamp>`. It holds
   the seat's commits and one more commit with everything that was not
@@ -171,8 +176,8 @@ name. `AUDIT.txt` names the original branch, because it is written before
 the branch is renamed.
 
 The reason in `AUDIT.txt` names the path that saved the work: `dead seat
-abandon` or `force sweep` for the launch's sweep, `prune at down` for
-`stampede down`.
+abandon` when the launch archives a dead seat, `force sweep` when a
+`--force` sweep saves a worktree, and `prune at down` for `stampede down`.
 
 `stampede down` saves differently. It commits the complete state on the
 seat's own branch and marks that commit with a branch named
@@ -318,7 +323,7 @@ stampede attention /path/to/your/repo loud
 stampede attention /path/to/your/repo resume TICKET
 ```
 
-| Event | Quiet | Medium (default) | Loud, always stopped |
+| Event | Quiet | Medium (default) | Loud (stopped until resume) |
 | --- | --- | --- | --- |
 | GREEN gate | Log and notify; you run arbiter | One short AGY summary; you run arbiter | Pause that ticket for your review |
 | New `loop:ready` issue | Queue it | AGY chooses a ready architect; Stampede checks the seat and lease before dispatch | Pause that ticket |
@@ -326,7 +331,11 @@ stampede attention /path/to/your/repo resume TICKET
 | Blocked question | Pause and alert | Pause and alert | Pause and alert |
 
 A pause affects one ticket; independent safe work can continue. A second RED
-pauses the ticket in medium. In quiet, the existing supervisor's `drain-on`
+pauses the ticket in medium. `resume TICKET` clears that ticket's pause and
+approves its next GREEN, new, or RED decision. Blocked questions while that
+approval stands are noted: they do not pause the ticket and they do not spend
+the approval. In loud, that approved decision is the one the table would
+otherwise stop. In quiet, the existing supervisor's `drain-on`
 command explicitly enables deterministic ticket intake without AGY turns;
 this is **ticket dispatch**, not arbiter drain. Ticket state and decisions
 stay in `.herdr-swarm/attention.json`, `worklog.log`,
@@ -366,16 +375,20 @@ headless batch mode retains its own in-batch drain behavior when you choose
 that separate command.
 
 The integration test must leave HEAD and tracked or visible untracked files
-unchanged. A successful test exit with a changed tree is handed back with its
-gate log, and the integration ref stays unchanged. New GREEN arrivals can
-enter the queue while an integration test is running.
+unchanged. A tree that is not the candidate before the suite is handed back
+with no gate log. A successful test exit with a changed tree is handed back
+with its gate log, and the integration ref stays unchanged. New GREEN
+arrivals can enter the queue while an integration test is running.
 
 An integration gate that times out or cannot run reports `UNDETERMINED`.
 The candidate stays queued and the drain stops at that ticket. The queue
-record and Ops trace carry the reason, plus the exit code and log when
+record and telemetry trace carry the reason, plus the exit code and log when
 available. Fix the test environment or timeout setting, then run `drain`
 again to test the same candidate. A failing assertion produces `RED` and
-returns the ticket to the worker for repair.
+returns the ticket to the worker for repair. A merge conflict is aborted,
+recorded as `conflict`, and handed back; the integration ref stays
+unchanged. Drain continues with the tickets behind a conflict, a
+handed-back tree, or a `RED` record.
 
 ## Run everything automatically (autopilot)
 

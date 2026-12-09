@@ -498,7 +498,7 @@ if [[ "${BASH_SOURCE[0]:-}" == "${0}" ]]; then
       owns_overlaps "$1" "$2" "${3:-$PWD}"
       ;;
     *)
-      printf 'Usage: %s check <ticket.md> [repo] | lease acquire|release|list|reconcile | suggest <base> <branch> [repo] | drift-check <ticket> <owns> <base> <head> [repo]\n' "$0" >&2
+      printf 'Usage: %s check <ticket.md> [repo] | can-dispatch <ticket.md> [repo] | lease acquire|release|list|reconcile | suggest <base> <branch> [repo] | drift-check <ticket> <owns> <base> <head> [repo] | overlaps <set_a> <set_b> [repo]\n' "$0" >&2
       exit 1 ;;
   esac
 fi

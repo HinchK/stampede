@@ -2,12 +2,14 @@
 # lib/cli/stampede-headless.sh — `stampede headless` (HEADLESS-6, slice 3c)
 #
 # The user-facing unattended batch command tying HEADLESS-3/4/5 together:
-# iterate backlog tickets in <dir>/maps/tickets (deterministic queue intake —
+# iterate backlog and queued tickets in <dir>/maps/tickets (deterministic queue intake —
 # the replacement for looper's interactive judgment, per the headless map),
 # dispatch each through the lib/headless.sh subprocess harness, harvest and
 # gate them through the supervisor's HEADLESS-4 wiring (same anchored
-# regexes, same suite gate, same arbiter enqueue), and respect HEADLESS-5's
-# ceilings and dead-letter exits. No Herdr daemon, no panes, no PTY.
+# regexes, same suite gate, same arbiter enqueue). After each ticket,
+# headless_drain_and_release drains records already queued and releases
+# leases whose tickets integrated. HEADLESS-5 ceilings and dead-letter
+# exits still apply. No Herdr daemon, no panes, no PTY.
 #
 # Not named `drain` on purpose (PM guidance 2026-09-24): drain already means
 # arbiter_drain advancing swarm/<slug>/integration — a different operation.
@@ -17,10 +19,12 @@
 #   --max-tickets stop after N dispatched tickets (default 5; the design
 #                 doc's session cap — a batch, never an infinite loop)
 #   --timeout     whole-batch wall clock in seconds (default 1800)
-# Exit: 0 batch completed with every dispatched ticket green · 1 usage/
-# config error, any dead letter, or any ticket concluding RED/DEAD_LETTER
-# (HL-RED-1) · 3 a dispatched ticket hit the wall clock unconcluded with
-# no dead-letterable failure.
+# Exit: 0 this run wrote no dead-letter record and every dispatched ticket
+# concluded green, including when nothing was dispatched · 1 usage or
+# configuration error, a dead-letter record from this run, or a dispatched
+# ticket whose latest record is not green · 3 the batch wall clock stopped
+# the run before another dispatch and every ticket already dispatched
+# concluded green.
 
 stampede_cmd_headless() {
   local root dir="" max_tickets=5 batch_timeout=1800
@@ -30,8 +34,9 @@ stampede_cmd_headless() {
     cat <<EOF
 Usage: stampede headless [dir] [--max-tickets N] [--timeout M]
 
-Unattended batch: dispatch backlog tickets from <dir>/maps/tickets to
-headless worker subprocesses, gate every verdict, dead-letter failures.
+Unattended batch: dispatch backlog and queued tickets from <dir>/maps/tickets to
+headless worker subprocesses, gate every verdict, drain queued records,
+dead-letter failures.
 No Herdr daemon, no panes.
 
   dir             target repo (default: \$PWD)
