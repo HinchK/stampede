@@ -14,7 +14,8 @@ bad() { FAIL=$((FAIL+1)); printf '  ✗ %s\n' "$1"; }
 
 REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 SCRATCH=$(mktemp -d /tmp/stampede-quota.XXXXXX)
-trap 'rm -rf "$SCRATCH"' EXIT
+source "$(dirname "${BASH_SOURCE[0]}")/helpers/sentinel.sh"
+suite_trap 'rm -rf "$SCRATCH"'
 mkdir -p "$SCRATCH/bin" "$SCRATCH/repo"
 
 # Resolve the interpreter with the FULL path first (homebrew pythons live
@@ -23,12 +24,12 @@ mkdir -p "$SCRATCH/bin" "$SCRATCH/repo"
 # shellcheck disable=SC1091
 source "$REPO_ROOT/lib/pyenv.sh"
 if ! resolve_python >/dev/null 2>&1; then
-  printf 'test_quota: SKIP — no tomllib-capable interpreter on PATH\n'
-  exit 0
+  printf 'test_quota: cannot run — no tomllib-capable Python (3.11+) on PATH — remedy: install Python 3.11+, or export PYTHON_BIN=/path/to/python3.11\n' >&2
+  exit 1
 fi
 if ! command -v jq >/dev/null 2>&1; then
-  printf 'test_quota: SKIP — jq not on PATH (a stampede preflight dependency)\n'
-  exit 0
+  printf 'test_quota: cannot run — jq not on PATH — remedy: brew install jq (macOS) or apt-get install jq (Linux)\n' >&2
+  exit 1
 fi
 JQ_DIR=$(cd "$(dirname "$(command -v jq)")" && pwd)
 
@@ -484,4 +485,5 @@ out=$("$S" quota --help 2>&1); rc=$?
 [[ "$rc" == 0 && "$out" == *"Usage: stampede quota"* ]] && ok "--help rc=0" || bad "help rc=$rc"
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
-[[ "$FAIL" -eq 0 ]]
+[[ "$FAIL" -eq 0 ]] || exit 1
+suite_done

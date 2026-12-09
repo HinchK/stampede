@@ -3,7 +3,8 @@
 set -euo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 TMP=$(mktemp -d /tmp/stampede-auth.XXXXXX)
-trap 'rm -rf "$TMP"' EXIT
+source "$(dirname "${BASH_SOURCE[0]}")/helpers/sentinel.sh"
+suite_trap 'rm -rf "$TMP"'
 export REPO_DIR="$TMP" STATE_DIR="$TMP/.herdr-swarm"
 git -C "$TMP" init -q -b main
 printf '.herdr-swarm/\n' > "$TMP/.gitignore"
@@ -106,3 +107,4 @@ if (( alerts != 4 )); then
   exit 1
 fi
 echo 'PASS: a rejected verdict anchor alerts exactly once (unless repairable)'
+suite_done

@@ -16,7 +16,8 @@ PASS=0
 FAIL=0
 
 cleanup() { rm -rf "$TEST_DIR"; }
-trap cleanup EXIT
+source "$(dirname "${BASH_SOURCE[0]}")/helpers/sentinel.sh"
+suite_trap cleanup
 
 ok()  { printf '  ✓ [%s] %s\n' "$1" "$2"; PASS=$((PASS + 1)); }
 bad() { printf '  ✗ [%s] %s\n' "$1" "$2"; FAIL=$((FAIL + 1)); }
@@ -325,4 +326,5 @@ check "9e" "seat names carry the [swarm] name slug, not the repo slug (#166)" \
   'printf "[swarm]\nname = \"stampede\"\n[seats.arch_1]\nname = \"arch-1\"\ndefault_kind = \"agy\"\n" > "$TEST_DIR/s9.toml"; config_dump_env "$(config_project_slug "$TEST_DIR/s9.toml" hinchk/stampede)" "$TEST_DIR/s9.toml" | grep -q "SEAT_NAME_arch_1=arch-1-stampede"'
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
-(( FAIL == 0 ))
+(( FAIL == 0 )) || exit 1
+suite_done

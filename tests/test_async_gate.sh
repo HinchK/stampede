@@ -36,7 +36,8 @@ cleanup() {
   done
   rm -rf "$TEST_DIR"
 }
-trap cleanup EXIT
+source "$(dirname "${BASH_SOURCE[0]}")/helpers/sentinel.sh"
+suite_trap cleanup
 
 # Assertion helpers are named assert_ok/assert_bad deliberately: the
 # supervisor ships its own one-argument ok()/bad() loggers which its guts
@@ -537,12 +538,14 @@ unset CONFIG_REVIEW_LOOP SEAT_NAME_reviewer
 # `herdr agent read`; gate + downstream identical; worker feedback becomes a
 # headless_spawn critique turn; looper notices become durable log lines.
 # Stub vendor CLI per HEADLESS-3's suite: bin-dir script recording its argv.
+# The harness bounds workers with `timeout -k`; the Python gate fallback does not stand in for it.
+mkdir -p "$STATE/logs"
+if command -v timeout >/dev/null 2>&1 || command -v gtimeout >/dev/null 2>&1; then
 HB_BIN="$TEST_DIR/hb-bin"; mkdir -p "$HB_BIN"
 printf '#!/bin/sh\nprintf "argv=%%s cwd=%%s\\n" "$*" "$(pwd)" >> "%s"\nsleep "${HB_STUB_SLEEP:-0.3}"\nexit "${HB_STUB_RC:-0}"\n' \
   "$TEST_DIR/hb-argv.log" > "$HB_BIN/opencode"
 chmod +x "$HB_BIN/opencode"
 export PATH="$HB_BIN:$PATH"
-mkdir -p "$STATE/logs"
 
 # [14a] headless green: log-scraped verdict, gate identical, enqueued
 : > "$READS"
@@ -670,6 +673,10 @@ VERDICT_A=""
 harvest_verdicts >/dev/null 2>&1
 [[ -s "$READS" ]] \
   && assert_ok 14d "pane mode still reads via herdr agent read" || assert_bad 14d "pane read missing"
+else
+  assert_bad 14 "no timeout(1) or gtimeout(1) on PATH, so the headless section did not run — remedy: brew install coreutils (macOS) or install coreutils (Linux)"
+  arbiter_init_ref >/dev/null 2>&1 || true   # section 21 needs the ref 14f would have made
+fi
 
 # ── 15: integer-isolated ledger values (SUPER-1) ───────────────────────────
 # The launcher wrote `"isolated": 1` (integer) while every reader compared
@@ -1303,4 +1310,5 @@ export CONFIG_REVIEW_LOOP="$G21_REAL_LOOP"
 
 # ── summary ────────────────────────────────────────────────────────────────
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
-(( FAIL == 0 ))
+(( FAIL == 0 )) || exit 1
+suite_done

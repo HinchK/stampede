@@ -2,7 +2,8 @@
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 TMP=$(mktemp -d)
-trap 'rm -rf "$TMP"' EXIT
+source "$(dirname "${BASH_SOURCE[0]}")/helpers/sentinel.sh"
+suite_trap 'rm -rf "$TMP"'
 TARGET="$TMP/fresh project"
 mkdir -p "$TARGET" "$TMP/bin"
 git -C "$TARGET" init -q
@@ -79,3 +80,4 @@ if grep -q 'bad: command not found' "$TMP/unready.log"; then
   exit 1
 fi
 printf 'test_frontier_launch: PASS\n'
+suite_done

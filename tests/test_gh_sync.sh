@@ -27,7 +27,8 @@ RC=0                          # gh_sync exit code of the last run
 AUTH_MODE=ok                  # stub auth posture; 'fail' exercises fail-closed
 
 cleanup() { rm -rf "$TEST_DIR"; }
-trap cleanup EXIT
+source "$(dirname "${BASH_SOURCE[0]}")/helpers/sentinel.sh"
+suite_trap cleanup
 
 ok()  { printf '  ✓ [%s] %s\n' "$1" "$2"; PASS=$((PASS + 1)); }
 bad() { printf '  ✗ [%s] %s\n' "$1" "$2"; FAIL=$((FAIL + 1)); }
@@ -281,4 +282,5 @@ check "5b" "error names the missing tickets directory" \
   'grep -F "Maps tickets directory not found" "$ERR"'
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
-(( FAIL == 0 ))
+(( FAIL == 0 )) || exit 1
+suite_done

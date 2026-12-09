@@ -14,13 +14,14 @@ bad() { FAIL=$((FAIL+1)); printf '  ✗ %s\n' "$1"; }
 
 REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 SCRATCH=$(mktemp -d /tmp/stampede-status.XXXXXX)
-trap 'rm -rf "$SCRATCH"' EXIT
+source "$(dirname "${BASH_SOURCE[0]}")/helpers/sentinel.sh"
+suite_trap 'rm -rf "$SCRATCH"'
 REPO="$SCRATCH/repo"
 mkdir -p "$REPO/.herdr-swarm/traces"
 
 if ! command -v jq >/dev/null 2>&1; then
-  printf 'test_cli_status: SKIP — jq not on PATH (a stampede preflight dependency)\n'
-  exit 0
+  printf 'test_cli_status: cannot run — jq not on PATH — remedy: brew install jq (macOS) or apt-get install jq (Linux)\n' >&2
+  exit 1
 fi
 
 # ── fixtures ────────────────────────────────────────────────────────────────
@@ -77,8 +78,8 @@ EOF
 # shellcheck disable=SC1091
 source "$REPO_ROOT/lib/pyenv.sh"
 if ! resolve_python >/dev/null 2>&1; then
-  printf 'test_cli_status: SKIP — no tomllib-capable interpreter on PATH\n'
-  exit 0
+  printf 'test_cli_status: cannot run — no tomllib-capable Python (3.11+) on PATH — remedy: install Python 3.11+, or export PYTHON_BIN=/path/to/python3.11\n' >&2
+  exit 1
 fi
 
 export REPO_DIR="$REPO"
@@ -432,4 +433,5 @@ printf '%s' "$phout" | grep -q 'seats: INDETERMINATE (basis: seats.json unreadab
 mv "$SCRATCH/seats.parked" "$R4/.herdr-swarm/seats.json"
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
-[[ "$FAIL" -eq 0 ]]
+[[ "$FAIL" -eq 0 ]] || exit 1
+suite_done

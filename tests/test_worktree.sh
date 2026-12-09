@@ -14,7 +14,8 @@ PASS=0
 FAIL=0
 
 cleanup() { rm -rf "$TEST_DIR"; }
-trap cleanup EXIT
+source "$(dirname "${BASH_SOURCE[0]}")/helpers/sentinel.sh"
+suite_trap cleanup
 
 ok()   { printf '  ✓ %s\n' "$1"; PASS=$((PASS + 1)); }
 bad()  { printf '  ✗ %s\n' "$1"; FAIL=$((FAIL + 1)); }
@@ -300,7 +301,7 @@ fi
 if WORKTREE_ADOPT_BRANCHES=1 worktree_provision stale1 myproj HEAD "$REPO" >/dev/null 2>&1; then
   ok "WORKTREE_ADOPT_BRANCHES=1 adopts stale branch"
   [[ $(git -C "$REPO" rev-list --count "main..swarm/myproj/stale1") == 1 ]] \
-    && ok "adopted branch retains its unmerged commit (no reset)"
+    && ok "adopted branch retains its unmerged commit (no reset)" || bad "adopted branch retains its unmerged commit (no reset)"
 else
   bad "WORKTREE_ADOPT_BRANCHES=1 adopts stale branch"
 fi
@@ -326,8 +327,8 @@ SALV=$(find "$REPO/.herdr-swarm/salvage" -maxdepth 1 -type d -name 'salv-*' 2>/d
 if [[ -n "$SALV" ]]; then
   ok "salvage directory created"
   [[ "$(cat "$SALV/reports/findings.md")" == "precious worker output" ]] \
-    && ok "nested untracked file content preserved"
-  [[ -f "$SALV/scratch.sh" ]] && ok "flat untracked file preserved"
+    && ok "nested untracked file content preserved" || bad "nested untracked file content preserved"
+  [[ -f "$SALV/scratch.sh" ]] && ok "flat untracked file preserved" || bad "flat untracked file preserved"
 else
   bad "salvage directory created"
 fi
@@ -372,10 +373,10 @@ check "teardown checkpointed the dirty tracked edit" '
   git -C "$REPO" for-each-ref --format="%(refname:short)" -- "refs/heads/'"$BR9"'-checkpoint-*" | grep -q .'
 CP9=$(git -C "$REPO" for-each-ref --format="%(refname:short)" -- "refs/heads/${BR9}-checkpoint-*" | head -n1)
 [[ "$(git -C "$REPO" show "$CP9:iso.txt" 2>/dev/null)" == "iso edit" ]] \
-  && ok "checkpoint preserves the isolated seat's tracked edit"
+  && ok "checkpoint preserves the isolated seat's tracked edit" || bad "checkpoint preserves the isolated seat's tracked edit"
 SALV9=$(find "$REPO/.herdr-swarm/salvage" -maxdepth 1 -type d -name 'iso-seat-*' 2>/dev/null | head -n1)
 [[ -n "$SALV9" && "$(cat "$SALV9/notes.txt" 2>/dev/null)" == "loose notes" ]] \
-  && ok "teardown salvaged the isolated seat's untracked file"
+  && ok "teardown salvaged the isolated seat's untracked file" || bad "teardown salvaged the isolated seat's untracked file"
 check "root checkout untouched by teardown" \
   '[[ -z "$(git -C "$REPO" status --porcelain | grep -v "^?? .herdr-swarm")" ]]'
 
@@ -560,4 +561,5 @@ git -C "$HL_REPO" worktree prune >/dev/null 2>&1 || true
 
 # ── summary ────────────────────────────────────────────────────────────────
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
-(( FAIL == 0 ))
+(( FAIL == 0 )) || exit 1
+suite_done

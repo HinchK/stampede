@@ -13,10 +13,11 @@ bad() { FAIL=$((FAIL+1)); printf '  ✗ %s\n' "$1"; }
 
 REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 SCRATCH=$(mktemp -d /tmp/stampede-telemetry.XXXXXX)
-trap 'rm -rf "$SCRATCH"' EXIT
+source "$(dirname "${BASH_SOURCE[0]}")/helpers/sentinel.sh"
+suite_trap 'rm -rf "$SCRATCH"'
 
 PY=python3
-command -v "$PY" >/dev/null 2>&1 || { printf 'test_telemetry: SKIP — no python3\n'; exit 0; }
+command -v "$PY" >/dev/null 2>&1 || { printf 'test_telemetry: cannot run — no python3 on PATH — remedy: install Python 3.11+\n' >&2; exit 1; }
 T="$REPO_ROOT/lib/telemetry.py"
 
 echo "==> telemetry envelope + round-trip (PUB-10)"
@@ -74,4 +75,5 @@ n=$("$PY" "$T" stream s1 "$SCRATCH" --once | grep -c 'REVIEW]')
 [[ "$n" -eq 2 ]] && ok "neutral review events badge as plain REVIEW" || bad "plain REVIEW count: $n"
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
-[[ "$FAIL" -eq 0 ]]
+[[ "$FAIL" -eq 0 ]] || exit 1
+suite_done

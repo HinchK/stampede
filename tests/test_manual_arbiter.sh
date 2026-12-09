@@ -3,7 +3,8 @@ set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 TMP=$(mktemp -d)
-trap 'rm -rf "$TMP"' EXIT
+source "$(dirname "${BASH_SOURCE[0]}")/helpers/sentinel.sh"
+suite_trap 'rm -rf "$TMP"'
 mkdir -p "$TMP/repo/.herdr-swarm"
 printf 'REPO=local/repo\nTEST_CMD=make test\n' > "$TMP/repo/.herdr-swarm/profile.env"
 export REPO_DIR="$TMP/repo" STATE_DIR="$TMP/repo/.herdr-swarm"
@@ -153,3 +154,4 @@ TEST_CMD='test ! -e b.txt'
 [[ -z "$(git -C "$G" worktree list | grep base-gates)" ]] || { echo 'base gate left its worktree behind' >&2; exit 1; }
 
 printf 'test_manual_arbiter: PASS\n'
+suite_done

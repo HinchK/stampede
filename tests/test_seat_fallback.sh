@@ -17,8 +17,10 @@ set -euo pipefail
 # is not exercised here: a probe only goes unhealthy when the binary is
 # missing from PATH, which cannot be made transient in one boot.)
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
+# shellcheck disable=SC2034  # read by the suite_trap body
 TMP=$(mktemp -d)
-trap 'rm -rf "$TMP"' EXIT
+source "$(dirname "${BASH_SOURCE[0]}")/helpers/sentinel.sh"
+suite_trap 'rm -rf "$TMP"'
 
 make_env() { # -> ENV_DIR (bin stubs + fresh target + setup done)
   unset FAKE_HERDR_REFUSE SEAT_LAUNCH_PENDING_GRACE_MS
@@ -128,3 +130,4 @@ assert recycles, 'no pane was re-split during retries'
 PY
 
 printf 'test_seat_fallback: PASS\n'
+suite_done

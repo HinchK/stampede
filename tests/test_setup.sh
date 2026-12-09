@@ -3,7 +3,8 @@ set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 TMP=$(mktemp -d)
-trap 'rm -rf "$TMP"' EXIT
+source "$(dirname "${BASH_SOURCE[0]}")/helpers/sentinel.sh"
+suite_trap 'rm -rf "$TMP"'
 REPO="$TMP/my project"
 mkdir -p "$REPO" "$TMP/bin"
 git -C "$REPO" init -q
@@ -509,3 +510,4 @@ grep -q 'model = "zai-coding-plan/glm-4.6"' < <(seat_block "$PIN_REPO/swarm.conf
   || fail 'pressing enter replaced a delisted model pin'
 
 printf 'test_setup: PASS\n'
+suite_done

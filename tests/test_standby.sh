@@ -16,13 +16,14 @@ bad() { FAIL=$((FAIL+1)); printf '  ✗ [%s] %s\n' "$1" "$2"; }
 
 REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 SCRATCH=$(mktemp -d /tmp/stampede-standby.XXXXXX)
-trap 'rm -rf "$SCRATCH"' EXIT
+source "$(dirname "${BASH_SOURCE[0]}")/helpers/sentinel.sh"
+suite_trap 'rm -rf "$SCRATCH"'
 STUB="$SCRATCH/bin"; mkdir -p "$STUB"
 
-command -v jq >/dev/null 2>&1 || { printf 'test_standby: SKIP — jq missing\n'; exit 0; }
+command -v jq >/dev/null 2>&1 || { printf 'test_standby: cannot run — jq not on PATH — remedy: brew install jq (macOS) or apt-get install jq (Linux)\n' >&2; exit 1; }
 # shellcheck disable=SC1091
 source "$REPO_ROOT/lib/pyenv.sh"
-resolve_python >/dev/null 2>&1 || { printf 'test_standby: SKIP — no tomllib interpreter\n'; exit 0; }
+resolve_python >/dev/null 2>&1 || { printf 'test_standby: cannot run — no tomllib-capable Python (3.11+) on PATH — remedy: install Python 3.11+, or export PYTHON_BIN=/path/to/python3.11\n' >&2; exit 1; }
 set +e   # pyenv.sh arms set -e; expected-failure cases below must not kill the suite
 
 # ── herdr stub: scripted responses + a call log ────────────────────────────
@@ -196,4 +197,5 @@ out=$(bash "$S" status "$T" 2>&1); rc=$?
   && ok 10a "status reports wall/looper/config truthfully" || bad 10a "out=$out"
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
-[[ "$FAIL" -eq 0 ]]
+[[ "$FAIL" -eq 0 ]] || exit 1
+suite_done

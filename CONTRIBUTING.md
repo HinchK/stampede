@@ -15,6 +15,10 @@ are hermetic: each builds an ephemeral scratch repository under `/tmp`, stubs
 `herdr`, `agy` and `opencode`, and cleans up after itself. No secrets, no
 network, no model calls.
 
+A suite with a missing prerequisite fails and names the remedy; it never skips and exits 0.
+Every suite with an EXIT trap sources `tests/helpers/sentinel.sh`: install the trap with `suite_trap`, and make
+`suite_done` its last line, after the summary check. A suite that ends any other way is red.
+
 What you do need:
 
 | Tool | Why |
@@ -23,6 +27,7 @@ What you do need:
 | `jq` | The supervisor parses verdicts with it; several suites exercise that path. |
 | `shellcheck` | The lint gate. |
 | Python **>= 3.11** | `tomllib` — the seat registry parser. |
+| `timeout(1)` (`timeout` or `gtimeout`) | Headless workers are bounded with `timeout -k`; macOS gets it from `brew install coreutils`. |
 
 **Python >= 3.11 is a hard floor, and it is the one prerequisite that bites.**
 `swarm.config.toml` is parsed with the standard-library `tomllib` module, which

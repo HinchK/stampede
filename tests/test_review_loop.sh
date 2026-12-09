@@ -15,7 +15,8 @@ directive() { # OUTPUT LABEL DIRECTIVE — assert OUTPUT contains the directive 
 
 REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 SCRATCH=$(mktemp -d /tmp/stampede-revloop.XXXXXX)
-trap 'rm -rf "$SCRATCH"' EXIT
+source "$(dirname "${BASH_SOURCE[0]}")/helpers/sentinel.sh"
+suite_trap 'rm -rf "$SCRATCH"'
 SD="$SCRATCH/.herdr-swarm"
 
 # shellcheck disable=SC1091
@@ -290,4 +291,5 @@ out=$(review_verdict "$T" "$A1" PASS "$SCRATCH/norepo/.herdr-swarm") && rc=0 || 
 [[ "$rc" == 0 ]] && ok "12f no-repo fake-sha path unchanged (raw equality)" || bad "12f rc=$rc out=$out"
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
-[[ "$FAIL" -eq 0 ]]
+[[ "$FAIL" -eq 0 ]] || exit 1
+suite_done

@@ -13,11 +13,8 @@ SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
 PASS=0
 FAIL=0
 
-cleanup() { rm -rf "$TEST_DIR"; }
-# preserve the failing status through cleanup (bash 3.2 EXIT-trap quirk:
-# a plain trap body can re-report success and hide a red run)
-rc=0
-trap 'rc=$?; rm -rf "$TEST_DIR"; exit $rc' EXIT
+source "$(dirname "${BASH_SOURCE[0]}")/helpers/sentinel.sh"
+suite_trap 'rm -rf "$TEST_DIR"'
 
 ok()   { printf '  ✓ [%s] %s\n' "$1" "${2:-}"; PASS=$((PASS + 1)); }
 bad()  { printf '  ✗ [%s] %s\n' "$1" "${2:-}"; FAIL=$((FAIL + 1)); }
@@ -290,4 +287,5 @@ fi
   && ok "8i deadletter-check exits 0 for a clean run" || bad "8i clean run exited non-zero"
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
-(( FAIL == 0 ))
+(( FAIL == 0 )) || exit 1
+suite_done

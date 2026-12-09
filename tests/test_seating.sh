@@ -19,8 +19,10 @@ set -euo pipefail
 #   I  registered without a pane → rc 1, no ledger line
 #   J  absent+isolated → worktree provisioned, ledger isolated=true
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
+# shellcheck disable=SC2034  # read by the suite_trap body
 TMP=$(mktemp -d)
-trap 'rm -rf "$TMP"' EXIT
+source "$(dirname "${BASH_SOURCE[0]}")/helpers/sentinel.sh"
+suite_trap 'rm -rf "$TMP"'
 
 mod_env() { # fresh target repo + sourced module + env contract + seeded fake
   SEAT_CELL=$(mktemp -d)
@@ -294,3 +296,4 @@ grep -q 'locked.*seated: arch-one' < <(git worktree list --porcelain) \
   || { echo 'J: worktree not locked as seated' >&2; git worktree list --porcelain >&2; exit 1; }
 
 printf 'test_seating: PASS\n'
+suite_done

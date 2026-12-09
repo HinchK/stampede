@@ -25,7 +25,8 @@ count_is() { # WANT LABEL GOT
 PY=$(cd "$ROOT" && bash lib/pyenv.sh) || PY=""
 REAL_JQ=${MIRROR_TEST_JQ:-$(command -v jq)}
 SCRATCH=$(mktemp -d /tmp/test-mirror.XXXXXX)
-trap 'rm -rf "$SCRATCH"' EXIT
+source "$(dirname "${BASH_SOURCE[0]}")/helpers/sentinel.sh"
+suite_trap 'rm -rf "$SCRATCH"'
 mkdir -p "$SCRATCH/bin"
 printf '#!/bin/bash\nexec "%s" "$@"\n' "$REAL_JQ" > "$SCRATCH/bin/jq"
 chmod +x "$SCRATCH/bin/jq"
@@ -956,4 +957,5 @@ has "$(err_text)" 'space.close' \
   || bad 'extra: a dying label fails the run with the close command'
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
-[[ "$FAIL" -eq 0 ]]
+[[ "$FAIL" -eq 0 ]] || exit 1
+suite_done

@@ -15,7 +15,8 @@ check() { if [[ "$2" == "$3" ]]; then ok "$1 (rc=$3)"; else bad "$1 (want rc=$2,
 
 REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 SCRATCH=$(mktemp -d /tmp/stampede-doctor.XXXXXX)
-trap 'rm -rf "$SCRATCH"' EXIT
+source "$(dirname "${BASH_SOURCE[0]}")/helpers/sentinel.sh"
+suite_trap 'rm -rf "$SCRATCH"'
 mkdir -p "$SCRATCH/bin"
 cd "$SCRATCH" && git init -q .
 
@@ -35,14 +36,14 @@ if REAL_JQ=$(command -v jq); then
   printf '#!/usr/bin/env bash\nexec "%s" "$@"\n' "$REAL_JQ" > "$SCRATCH/bin/jq"
   chmod +x "$SCRATCH/bin/jq"
 else
-  printf 'test_cli_doctor: SKIP — jq not on PATH (a stampede preflight dependency)\n'
-  exit 0
+  printf 'test_cli_doctor: cannot run — jq not on PATH — remedy: brew install jq (macOS) or apt-get install jq (Linux)\n' >&2
+  exit 1
 fi
 
 # Resolve the interpreter with the FULL path first, then narrow.
 if ! PYTHON_OUT=$(cd "$REPO_ROOT" && bash lib/pyenv.sh 2>/dev/null); then
-  printf 'test_cli_doctor: SKIP — no tomllib-capable interpreter on PATH\n'
-  exit 0
+  printf 'test_cli_doctor: cannot run — no tomllib-capable Python (3.11+) on PATH — remedy: install Python 3.11+, or export PYTHON_BIN=/path/to/python3.11\n' >&2
+  exit 1
 fi
 export PYTHON_BIN="$PYTHON_OUT"
 
@@ -278,4 +279,5 @@ check "project-local doctor config → rc 0" 0 "$rc"
   && ok "doctor names target config" || bad "doctor ignored target config: $out"
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
-[[ "$FAIL" -eq 0 ]]
+[[ "$FAIL" -eq 0 ]] || exit 1
+suite_done

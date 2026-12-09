@@ -23,7 +23,8 @@ set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 TMP=$(mktemp -d)
-trap 'rm -rf "$TMP"' EXIT
+source "$(dirname "${BASH_SOURCE[0]}")/helpers/sentinel.sh"
+suite_trap 'rm -rf "$TMP"'
 
 if [[ "${_TEST_AUTOPILOT_HERM:-}" != 1 ]]; then
   _unsets=()
@@ -162,3 +163,4 @@ out=$(REPO_DIR="$R" STATE_DIR="$STATE_DIR" PROJECT_SLUG=test BASE_BRANCH=main PR
 grep -q 'promoted integration' <<<"$out" || { echo 'real promote printed no receipt' >&2; exit 1; }
 
 echo 'autopilot: all checks passed'
+suite_done

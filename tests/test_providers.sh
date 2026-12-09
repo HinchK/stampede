@@ -12,7 +12,8 @@ bad() { FAIL=$((FAIL+1)); printf '  ✗ %s\n' "$1"; }
 
 REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 SCRATCH=$(mktemp -d /tmp/stampede-providers.XXXXXX)
-trap 'rm -rf "$SCRATCH"' EXIT
+source "$(dirname "${BASH_SOURCE[0]}")/helpers/sentinel.sh"
+suite_trap 'rm -rf "$SCRATCH"'
 mkdir -p "$SCRATCH/bin"
 
 # Stub timeout(1): drop the duration arg, exec the rest.
@@ -35,8 +36,8 @@ chmod +x "$SCRATCH/bin/claude" "$SCRATCH/bin/agy"
 # shellcheck disable=SC1091
 source "$REPO_ROOT/lib/pyenv.sh"
 if ! resolve_python >/dev/null 2>&1; then
-  printf 'test_providers: SKIP — no tomllib-capable interpreter on PATH\n'
-  exit 0
+  printf 'test_providers: cannot run — no tomllib-capable Python (3.11+) on PATH — remedy: install Python 3.11+, or export PYTHON_BIN=/path/to/python3.11\n' >&2
+  exit 1
 fi
 
 # Minimal PATH: scratch stubs + system basics only. Real provider CLIs on
@@ -359,4 +360,5 @@ else
 fi
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
-[[ "$FAIL" -eq 0 ]]
+[[ "$FAIL" -eq 0 ]] || exit 1
+suite_done

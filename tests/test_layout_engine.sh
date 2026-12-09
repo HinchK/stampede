@@ -17,7 +17,8 @@ set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 ENV_DIR=$(mktemp -d)
 T=""
-trap 'rm -rf "$ENV_DIR" ${T:+"$T"}' EXIT
+source "$(dirname "${BASH_SOURCE[0]}")/helpers/sentinel.sh"
+suite_trap 'rm -rf "$ENV_DIR" ${T:+"$T"}'
 
 cat > "$ENV_DIR/herdr" <<'PY'
 #!/usr/bin/env python3
@@ -163,3 +164,4 @@ assert ops_ids == ops_agents, ('ops tab holds non-agent panes', ops_ids ^ ops_ag
 print('layout invariants verified')
 PY
 echo "ok: no tab exceeds 4 panes (logs tab carries the model-free views)"
+suite_done

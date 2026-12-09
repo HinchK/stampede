@@ -17,12 +17,13 @@ check() { if [[ "$2" == "$3" ]]; then ok "$1 (rc=$3)"; else bad "$1 (want rc=$2,
 
 REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 SCRATCH=$(mktemp -d /tmp/stampede-init.XXXXXX)
-trap 'rm -rf "$SCRATCH"' EXIT
+source "$(dirname "${BASH_SOURCE[0]}")/helpers/sentinel.sh"
+suite_trap 'rm -rf "$SCRATCH"'
 
 # Resolve interpreter with the FULL path, then narrow.
 if ! PYTHON_OUT=$(cd "$REPO_ROOT" && bash lib/pyenv.sh 2>/dev/null); then
-  printf 'test_cli_init: SKIP — no tomllib-capable interpreter on PATH\n'
-  exit 0
+  printf 'test_cli_init: cannot run — no tomllib-capable Python (3.11+) on PATH — remedy: install Python 3.11+, or export PYTHON_BIN=/path/to/python3.11\n' >&2
+  exit 1
 fi
 export PYTHON_BIN="$PYTHON_OUT"
 
@@ -117,4 +118,5 @@ check "--force overwrites" 0 "$rc"
   && ok ".bak preserves the previous file" || bad "bak missing or wrong"
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
-[[ "$FAIL" -eq 0 ]]
+[[ "$FAIL" -eq 0 ]] || exit 1
+suite_done

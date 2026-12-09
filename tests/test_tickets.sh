@@ -8,7 +8,8 @@
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d)
-trap 'rm -rf "$T"' EXIT
+source "$(dirname "${BASH_SOURCE[0]}")/helpers/sentinel.sh"
+suite_trap 'rm -rf "$T"'
 
 # shellcheck disable=SC1091  # shared interpreter resolver (DOG-1)
 source "$ROOT/lib/pyenv.sh"
@@ -127,4 +128,5 @@ claims_has ELIG-RES-Q     0
 claims_has ELIG-INPROG    1
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
-(( FAIL == 0 ))
+(( FAIL == 0 )) || exit 1
+suite_done

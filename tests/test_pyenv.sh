@@ -15,7 +15,8 @@ PASS=0
 FAIL=0
 
 cleanup() { rm -rf "$TEST_DIR"; }
-trap cleanup EXIT
+source "$(dirname "${BASH_SOURCE[0]}")/helpers/sentinel.sh"
+suite_trap cleanup
 
 ok()  { printf '  ✓ [%s] %s\n' "$1" "$2"; PASS=$((PASS + 1)); }
 bad() { printf '  ✗ [%s] %s\n' "$1" "$2"; FAIL=$((FAIL + 1)); }
@@ -106,4 +107,5 @@ check "7b" "executed CLI fails with remedy under degraded PATH" \
   'if ( unset PYTHON_BIN; PATH="$TEST_DIR/degraded/bin:/usr/bin:/bin" /bin/bash "$SCRIPT_DIR/lib/pyenv.sh" ) >"$OUT" 2>"$ERR"; then false; else [[ ! -s "$OUT" ]] && grep -q "remedy" "$ERR"; fi'
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
-(( FAIL == 0 ))
+(( FAIL == 0 )) || exit 1
+suite_done

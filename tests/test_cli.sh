@@ -16,7 +16,8 @@ check() { # desc, want_rc, got_rc
 
 REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 SCRATCH=$(mktemp -d /tmp/stampede-cli.XXXXXX)
-trap 'rm -rf "$SCRATCH"' EXIT
+source "$(dirname "${BASH_SOURCE[0]}")/helpers/sentinel.sh"
+suite_trap 'rm -rf "$SCRATCH"'
 
 mkdir -p "$SCRATCH/bin" "$SCRATCH/lib/cli"
 cp "$REPO_ROOT/bin/stampede" "$SCRATCH/bin/stampede"
@@ -127,10 +128,11 @@ reply=$(printf '%s\n' "$*" | sed -nE 's/.*REPLY CHANNEL: write your complete res
 printf 'ARCH DONE #%s %s\n' "${tid:-unknown}" "$sha"
 EOF
 chmod +x "$HB_BIN/opencode"
-# timeout(1) is required by the harness (fail-closed otherwise); reuse the
-# machine's own if present, else the e2e degrades to the skip note below.
+# timeout(1) is a prerequisite: the headless batch bounds its workers with it.
 if command -v gtimeout >/dev/null 2>&1; then ln -s "$(command -v gtimeout)" "$HB_BIN/timeout"
 elif command -v timeout >/dev/null 2>&1; then ln -s "$(command -v timeout)" "$HB_BIN/timeout"; fi
+[[ -e "$HB_BIN/timeout" ]] \
+  || bad "no timeout(1) or gtimeout(1) on PATH, so the headless end-to-end sections did not run — remedy: brew install coreutils (macOS) or install coreutils (Linux)"
 # jq must be on the stripped HB_PATH too: when pyenv resolves to a python
 # outside /opt/homebrew/bin (e.g. ~/.local/bin/python3.14), HB_PATH loses
 # the homebrew dir entirely and the batch's jq-dependent steps (seats.json
@@ -204,8 +206,6 @@ if [[ -e "$HB_BIN/timeout" ]]; then
     && ok "reply channel opened for the worker" || bad "no channel file"
   grep -lq 'ARCH DONE #T-1' "$HR_REPO"/.herdr-swarm/logs/*.log 2>/dev/null \
     && ok "vendor log captured the verdict anchor" || bad "no verdict in logs/"
-else
-  printf '  · [9] skipped — no timeout(1) available for the harness\n'
 fi
 
 # [10] headless wall-clock timeout: never-verdict worker, finite exit
@@ -579,4 +579,5 @@ else
 fi
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
-[[ "$FAIL" -eq 0 ]]
+[[ "$FAIL" -eq 0 ]] || exit 1
+suite_done
