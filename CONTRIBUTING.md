@@ -22,6 +22,7 @@ What you do need:
 | `git` | Everything. |
 | `jq` | The supervisor parses verdicts with it; several suites exercise that path. |
 | `shellcheck` | The lint gate. |
+| `timeout(1)` | Wraps every suite gate (`lib/common.sh`); the arbiter suites need it. macOS ships none — `brew install coreutils` provides `gtimeout`. |
 | Python **>= 3.11** | `tomllib` — the seat registry parser. |
 
 **Python >= 3.11 is a hard floor, and it is the one prerequisite that bites.**

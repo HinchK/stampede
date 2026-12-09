@@ -6,19 +6,24 @@
 # behaviour contracts here encode live in docs/findings/brief-delivery-probe.md.
 
 set -u
+
+# shellcheck disable=SC1091  # shared abort sentinel (VERDICT-4)
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/helpers/suite-guard.sh"
+SUITE_DONE=0
 PASS=0; FAIL=0
 ok()  { PASS=$((PASS+1)); printf '  ✓ %s\n' "$1"; }
 bad() { FAIL=$((FAIL+1)); printf '  ✗ %s\n' "$1"; }
 
 REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 SCRATCH=$(mktemp -d /tmp/stampede-briefs.XXXXXX)
-trap 'rm -rf "$SCRATCH"' EXIT
+trap 'suite_guard_wrap rm -rf "$SCRATCH"' EXIT
 
 # shellcheck disable=SC1091
 source "$REPO_ROOT/lib/pyenv.sh"
 if ! resolve_python >/dev/null 2>&1; then
-  printf 'test_briefs: SKIP — no tomllib-capable interpreter on PATH\n'
-  exit 0
+  printf 'test_briefs: cannot run — no tomllib-capable interpreter on PATH (remedy: install python >= 3.11, e.g. brew install python@3.12, or export PYTHON_BIN=/path/to/python3.11+)\n' >&2
+  SUITE_DONE=1
+  exit 1
 fi
 # shellcheck disable=SC1091
 source "$REPO_ROOT/lib/briefs.sh"   # also turns set -e on (sourced libs set it)
@@ -192,4 +197,6 @@ grep -rq 'Local routing proxy endpoint' "$RB" 2>/dev/null \
 
 unset -f herdr
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
+# shellcheck disable=SC2034  # read by suite_guard_wrap when the EXIT trap fires
+SUITE_DONE=1
 [[ "$FAIL" -eq 0 ]]

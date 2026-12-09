@@ -7,6 +7,10 @@
 # shellcheck disable=SC2034  # harness vars (out_line/REC/zchild/tchild) are consumed inside those eval strings
 set -euo pipefail
 
+# shellcheck disable=SC1091  # shared abort sentinel (VERDICT-4)
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/helpers/suite-guard.sh"
+SUITE_DONE=0
+
 TEST_DIR=$(mktemp -d /tmp/test-headless-$$-XXXX)
 TEST_DIR=$(cd "$TEST_DIR" && pwd -P)
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
@@ -17,7 +21,7 @@ cleanup() { rm -rf "$TEST_DIR"; }
 # preserve the failing status through cleanup (bash 3.2 EXIT-trap quirk:
 # a plain trap body can re-report success and hide a red run)
 rc=0
-trap 'rc=$?; rm -rf "$TEST_DIR"; exit $rc' EXIT
+trap 'suite_guard_wrap rm -rf "$TEST_DIR"' EXIT
 
 ok()   { printf '  ✓ [%s] %s\n' "$1" "${2:-}"; PASS=$((PASS + 1)); }
 bad()  { printf '  ✗ [%s] %s\n' "$1" "${2:-}"; FAIL=$((FAIL + 1)); }
@@ -49,6 +53,7 @@ export PATH="$BIN:$PATH"
 # vacuously as "command not found" under `!`.
 if [[ ! -f "$SCRIPT_DIR/lib/headless.sh" ]]; then
   printf 'test_headless: lib/headless.sh does not exist (build it first)\n' >&2
+  SUITE_DONE=1
   exit 1
 fi
 # shellcheck disable=SC1091  # library under test
@@ -290,4 +295,6 @@ fi
   && ok "8i deadletter-check exits 0 for a clean run" || bad "8i clean run exited non-zero"
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
+# shellcheck disable=SC2034  # read by suite_guard_wrap when the EXIT trap fires
+SUITE_DONE=1
 (( FAIL == 0 ))

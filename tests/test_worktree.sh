@@ -7,6 +7,13 @@
 # shellcheck disable=SC2034  # vars are consumed inside those eval strings
 set -euo pipefail
 
+# shellcheck disable=SC1091  # shared abort sentinel (VERDICT-4)
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/helpers/suite-guard.sh"
+SUITE_DONE=0
+
+# shellcheck disable=SC1091  # shared seeded-pair helper (SEEDED-1, VERDICT-4)
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/helpers/seed.sh"
+
 TEST_DIR=$(mktemp -d /tmp/test-wt-$$-XXXX)
 TEST_DIR=$(cd "$TEST_DIR" && pwd -P)   # physical: match git porcelain output
 REPO="$TEST_DIR/repo"
@@ -14,7 +21,7 @@ PASS=0
 FAIL=0
 
 cleanup() { rm -rf "$TEST_DIR"; }
-trap cleanup EXIT
+trap 'suite_guard_wrap cleanup' EXIT
 
 ok()   { printf '  ✓ %s\n' "$1"; PASS=$((PASS + 1)); }
 bad()  { printf '  ✗ %s\n' "$1"; FAIL=$((FAIL + 1)); }
@@ -300,7 +307,8 @@ fi
 if WORKTREE_ADOPT_BRANCHES=1 worktree_provision stale1 myproj HEAD "$REPO" >/dev/null 2>&1; then
   ok "WORKTREE_ADOPT_BRANCHES=1 adopts stale branch"
   [[ $(git -C "$REPO" rev-list --count "main..swarm/myproj/stale1") == 1 ]] \
-    && ok "adopted branch retains its unmerged commit (no reset)"
+    && ok "adopted branch retains its unmerged commit (no reset)" \
+    || bad "adopted branch was reset — unmerged count is $(git -C "$REPO" rev-list --count "main..swarm/myproj/stale1")"
 else
   bad "WORKTREE_ADOPT_BRANCHES=1 adopts stale branch"
 fi
@@ -325,9 +333,12 @@ check "prune removed the worktree after salvage" '[[ ! -d "$WT7" ]]'
 SALV=$(find "$REPO/.herdr-swarm/salvage" -maxdepth 1 -type d -name 'salv-*' 2>/dev/null | sort | head -n1)
 if [[ -n "$SALV" ]]; then
   ok "salvage directory created"
-  [[ "$(cat "$SALV/reports/findings.md")" == "precious worker output" ]] \
-    && ok "nested untracked file content preserved"
-  [[ -f "$SALV/scratch.sh" ]] && ok "flat untracked file preserved"
+  [[ "$(cat "$SALV/reports/findings.md" 2>/dev/null)" == "precious worker output" ]] \
+    && ok "nested untracked file content preserved" \
+    || bad "nested untracked file content lost: $(cat "$SALV/reports/findings.md" 2>/dev/null || printf '(unreadable)')"
+  [[ -f "$SALV/scratch.sh" ]] \
+    && ok "flat untracked file preserved" \
+    || bad "flat untracked file not preserved: $SALV/scratch.sh"
 else
   bad "salvage directory created"
 fi
@@ -342,6 +353,71 @@ if [[ -n "$SALV2" && "$(cat "$SALV2/keeper.txt")" == "force-salvage me" ]]; then
   ok "forced prune still salvages untracked files"
 else
   bad "forced prune still salvages untracked files"
+fi
+
+# ── 8b. seeded pairs (VERDICT-4): the content checks above have teeth ──────
+# Before the || bad arms, flattening the salvage paths or resetting an
+# adopted branch to its base left this suite at "N passed, 0 failed" (the
+# ticket's mutation runs, 2026-12-08). The bodies are self-contained — a
+# fresh branch and salvage dir per run — and subshell every
+# worktree_provision call: provision arms a RETURN trap, which under the
+# bash 3.2 floor fires again on the ENCLOSING function's return, so a
+# direct call inside with_seeded_defect's eval crashes on set -u.
+salv_seed_body='
+git -C "$REPO" branch -D swarm/myproj/salvseed 2>/dev/null || true
+rm -rf "$REPO"/.herdr-swarm/salvage/salvseed-* 2>/dev/null || true
+OUT=$(worktree_provision salvseed myproj HEAD "$REPO" 2>/dev/null) || true
+WTS=$(sed -n 1p <<<"$OUT")
+# refuse the empty path: under the 3.2 floor `cd ""` SUCCEEDS and stays in
+# the current directory, so an unguarded body would write into this
+# checkout, not the scratch one.
+[[ -n "$WTS" ]] || exit 9
+mkdir -p "$WTS/reports" 2>/dev/null || true
+printf "precious worker output\n" > "$WTS/reports/findings.md" 2>/dev/null || true
+printf "scratch\n" > "$WTS/scratch.sh" 2>/dev/null || true
+worktree_prune salvseed myproj 0 "$REPO" 2>/dev/null || true
+SALS=$(find "$REPO/.herdr-swarm/salvage" -maxdepth 1 -type d -name "salvseed-*" 2>/dev/null | sort | tail -n1)
+[[ "$(cat "$SALS/reports/findings.md" 2>/dev/null)" == "precious worker output" && -f "$SALS/scratch.sh" ]]
+'
+if eval "$salv_seed_body" >/dev/null 2>&1; then
+  ok "8b healthy: salvage preserves nested and flat untracked content"
+else
+  bad "8b healthy: the salvage scenario itself failed"
+fi
+if with_seeded_defect worktree_salvage \
+  's|cp -R "${wt_path}/${f}" "${salvage_dir}/${f}"|cp -R "${wt_path}/${f}" "${salvage_dir}/FLAT-$(basename "$f")"|' \
+  "$salv_seed_body"; then
+  ok "8b seeded: flattening the salvage fails the armed content checks (teeth proven)"
+else
+  bad "8b seeded: the flatten seed changed nothing or the armed checks still passed"
+fi
+adopt_seed_body='
+git -C "$REPO" branch -D swarm/myproj/staleS 2>/dev/null || true
+OUT=$(worktree_provision staleS myproj HEAD "$REPO" 2>/dev/null) || true
+WTS=$(sed -n 1p <<<"$OUT")
+# refuse the empty path: under the 3.2 floor `cd ""` SUCCEEDS and stays in
+# the current directory, so an unguarded body would commit into this
+# checkout, not the scratch one.
+[[ -n "$WTS" ]] || exit 9
+(cd "$WTS" && git -c user.email=t@t -c user.name=t commit -q --allow-empty -m "leftover run commit") 2>/dev/null || true
+git -C "$REPO" worktree unlock "$WTS" >/dev/null 2>&1 || true
+git -C "$REPO" worktree remove --force "$WTS" >/dev/null 2>&1 || true
+WORKTREE_ADOPT_BRANCHES=1 OUT2=$(worktree_provision staleS myproj HEAD "$REPO" 2>/dev/null) || true
+git -C "$REPO" worktree unlock "$REPO/.herdr-swarm/worktrees/staleS" >/dev/null 2>&1 || true
+git -C "$REPO" worktree remove --force "$REPO/.herdr-swarm/worktrees/staleS" >/dev/null 2>&1 || true
+[[ $(git -C "$REPO" rev-list --count "main..swarm/myproj/staleS") == 1 ]]
+'
+if eval "$adopt_seed_body" >/dev/null 2>&1; then
+  ok "8b healthy: adopting a stale branch retains its unmerged commit"
+else
+  bad "8b healthy: the adoption scenario itself failed"
+fi
+if with_seeded_defect _wt_add_with_retry \
+  's|worktree add "$wt_path" "$branch"|worktree add -B "$branch" "$wt_path" "$base_ref"|' \
+  "$adopt_seed_body"; then
+  ok "8b seeded: resetting the adopted branch to its base fails the armed count check (teeth proven)"
+else
+  bad "8b seeded: the reset seed changed nothing or the armed check still passed"
 fi
 
 # ── 9. teardown unlocks + prunes isolated ledger seats (P2-H H3) ──────────
@@ -372,10 +448,12 @@ check "teardown checkpointed the dirty tracked edit" '
   git -C "$REPO" for-each-ref --format="%(refname:short)" -- "refs/heads/'"$BR9"'-checkpoint-*" | grep -q .'
 CP9=$(git -C "$REPO" for-each-ref --format="%(refname:short)" -- "refs/heads/${BR9}-checkpoint-*" | head -n1)
 [[ "$(git -C "$REPO" show "$CP9:iso.txt" 2>/dev/null)" == "iso edit" ]] \
-  && ok "checkpoint preserves the isolated seat's tracked edit"
+  && ok "checkpoint preserves the isolated seat's tracked edit" \
+  || bad "checkpoint content lost: $CP9:iso.txt reads $(git -C "$REPO" show "$CP9:iso.txt" 2>/dev/null || printf none)"
 SALV9=$(find "$REPO/.herdr-swarm/salvage" -maxdepth 1 -type d -name 'iso-seat-*' 2>/dev/null | head -n1)
 [[ -n "$SALV9" && "$(cat "$SALV9/notes.txt" 2>/dev/null)" == "loose notes" ]] \
-  && ok "teardown salvaged the isolated seat's untracked file"
+  && ok "teardown salvaged the isolated seat's untracked file" \
+  || bad "teardown salvage lost notes.txt (dir: ${SALV9:-none})"
 check "root checkout untouched by teardown" \
   '[[ -z "$(git -C "$REPO" status --porcelain | grep -v "^?? .herdr-swarm")" ]]'
 
@@ -560,4 +638,6 @@ git -C "$HL_REPO" worktree prune >/dev/null 2>&1 || true
 
 # ── summary ────────────────────────────────────────────────────────────────
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
+# shellcheck disable=SC2034  # read by suite_guard_wrap when the EXIT trap fires
+SUITE_DONE=1
 (( FAIL == 0 ))

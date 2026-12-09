@@ -1,9 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# shellcheck disable=SC1091  # shared abort sentinel (VERDICT-4)
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/helpers/suite-guard.sh"
+SUITE_DONE=0
+
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 TMP=$(mktemp -d)
-trap 'rm -rf "$TMP"' EXIT
+trap 'suite_guard_wrap rm -rf "$TMP"' EXIT
 REPO="$TMP/my project"
 mkdir -p "$REPO" "$TMP/bin"
 git -C "$REPO" init -q
@@ -508,4 +512,6 @@ grep -q 'architect: opencode / zai-coding-plan/glm-4.6' <<<"$pin_edit" \
 grep -q 'model = "zai-coding-plan/glm-4.6"' < <(seat_block "$PIN_REPO/swarm.config.toml" arch_1) \
   || fail 'pressing enter replaced a delisted model pin'
 
+# shellcheck disable=SC2034  # read by suite_guard_wrap when the EXIT trap fires
+SUITE_DONE=1
 printf 'test_setup: PASS\n'

@@ -10,19 +10,23 @@
 # invariants (every hard rule present, all placeholders resolved).
 
 set -u
+
+# shellcheck disable=SC1091  # shared abort sentinel (VERDICT-4)
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/helpers/suite-guard.sh"
+SUITE_DONE=0
 PASS=0; FAIL=0
 ok()  { PASS=$((PASS+1)); printf '  ✓ [%s] %s\n' "$1" "$2"; }
 bad() { FAIL=$((FAIL+1)); printf '  ✗ [%s] %s\n' "$1" "$2"; }
 
 REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 SCRATCH=$(mktemp -d /tmp/stampede-standby.XXXXXX)
-trap 'rm -rf "$SCRATCH"' EXIT
+trap 'suite_guard_wrap rm -rf "$SCRATCH"' EXIT
 STUB="$SCRATCH/bin"; mkdir -p "$STUB"
 
-command -v jq >/dev/null 2>&1 || { printf 'test_standby: SKIP — jq missing\n'; exit 0; }
+command -v jq >/dev/null 2>&1 || { printf 'test_standby: cannot run — jq missing (remedy: brew install jq)\n' >&2; SUITE_DONE=1; exit 1; }
 # shellcheck disable=SC1091
 source "$REPO_ROOT/lib/pyenv.sh"
-resolve_python >/dev/null 2>&1 || { printf 'test_standby: SKIP — no tomllib interpreter\n'; exit 0; }
+resolve_python >/dev/null 2>&1 || { printf 'test_standby: cannot run — no tomllib interpreter (remedy: install python >= 3.11, e.g. brew install python@3.12, or export PYTHON_BIN=/path/to/python3.11+)\n' >&2; SUITE_DONE=1; exit 1; }
 set +e   # pyenv.sh arms set -e; expected-failure cases below must not kill the suite
 
 # ── herdr stub: scripted responses + a call log ────────────────────────────
@@ -196,4 +200,6 @@ out=$(bash "$S" status "$T" 2>&1); rc=$?
   && ok 10a "status reports wall/looper/config truthfully" || bad 10a "out=$out"
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
+# shellcheck disable=SC2034  # read by suite_guard_wrap when the EXIT trap fires
+SUITE_DONE=1
 [[ "$FAIL" -eq 0 ]]

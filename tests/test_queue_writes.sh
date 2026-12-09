@@ -1,9 +1,16 @@
 #!/usr/bin/env bash
 # Exercise real queue writers in separate processes and read their JSONL.
 set -euo pipefail
+
+# shellcheck disable=SC1091  # shared abort sentinel (VERDICT-4)
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/helpers/suite-guard.sh"
+trap 'suite_guard_wrap true' EXIT
+SUITE_DONE=0
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 export STAMPEDE_TEST_ROOT="$ROOT"
 PYTHON_BIN=$(/bin/bash "$ROOT/lib/pyenv.sh")
+# shellcheck disable=SC2034  # read by suite_guard_wrap when the EXIT trap fires
+SUITE_DONE=1
 "$PYTHON_BIN" - <<'PY'
 import concurrent.futures
 import json

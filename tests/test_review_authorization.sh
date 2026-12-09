@@ -1,9 +1,13 @@
 #!/usr/bin/env bash
 # Review anchors are claims; only the assigned independent sender may decide.
 set -euo pipefail
+
+# shellcheck disable=SC1091  # shared abort sentinel (VERDICT-4)
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/helpers/suite-guard.sh"
+SUITE_DONE=0
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 TMP=$(mktemp -d /tmp/stampede-auth.XXXXXX)
-trap 'rm -rf "$TMP"' EXIT
+trap 'suite_guard_wrap rm -rf "$TMP"' EXIT
 export REPO_DIR="$TMP" STATE_DIR="$TMP/.herdr-swarm"
 git -C "$TMP" init -q -b main
 printf '.herdr-swarm/\n' > "$TMP/.gitignore"
@@ -87,6 +91,7 @@ _review_scan_verdicts wrongseat "REVIEW VERDICT #SPAM $SHA PASS"
 _review_scan_verdicts wrongseat "REVIEW VERDICT #SPAM $SHA PASS"
 if (( alerts != 1 )); then
   echo "FAIL: rejected verdict anchor alerted $alerts times (persistent scrollback spam)" >&2
+  SUITE_DONE=1
   exit 1
 fi
 [[ $(jq -r '.reviews.SPAM.state' "$STATE_DIR/reviews.json") == awaiting_review ]]
@@ -94,6 +99,7 @@ fi
 _review_scan_verdicts wrongseat "REVIEW VERDICT #SPAM $SHA BLOCK"
 if (( alerts != 2 )); then
   echo 'FAIL: relaxation silenced genuinely new verdict lines' >&2
+  SUITE_DONE=1
   exit 1
 fi
 # The exception: awaiting review with NO reviewer assigned yet is repairable
@@ -103,6 +109,9 @@ _review_scan_verdicts wrongseat "REVIEW VERDICT #REPAIR $SHA PASS"
 _review_scan_verdicts wrongseat "REVIEW VERDICT #REPAIR $SHA PASS"
 if (( alerts != 4 )); then
   echo 'FAIL: repairable unassigned-awaiting verdict was silenced' >&2
+  SUITE_DONE=1
   exit 1
 fi
+# shellcheck disable=SC2034  # read by suite_guard_wrap when the EXIT trap fires
+SUITE_DONE=1
 echo 'PASS: a rejected verdict anchor alerts exactly once (unless repairable)'

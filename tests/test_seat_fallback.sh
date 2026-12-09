@@ -1,5 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
+
+# shellcheck disable=SC1091  # shared abort sentinel (VERDICT-4)
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/helpers/suite-guard.sh"
+SUITE_DONE=0
 # tests/test_seat_fallback.sh — launch-failure fallback (PUB-6, D3) and
 # launch retries (SEAT-1, design §4.C / spec §6 amendment 4)
 #
@@ -18,7 +22,7 @@ set -euo pipefail
 # missing from PATH, which cannot be made transient in one boot.)
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 TMP=$(mktemp -d)
-trap 'rm -rf "$TMP"' EXIT
+trap 'suite_guard_wrap rm -rf "$TMP"' EXIT
 
 make_env() { # -> ENV_DIR (bin stubs + fresh target + setup done)
   unset FAKE_HERDR_REFUSE SEAT_LAUNCH_PENDING_GRACE_MS
@@ -127,4 +131,6 @@ recycles = [c for c in calls if c[:2] == ['pane', 'split']]
 assert recycles, 'no pane was re-split during retries'
 PY
 
+# shellcheck disable=SC2034  # read by suite_guard_wrap when the EXIT trap fires
+SUITE_DONE=1
 printf 'test_seat_fallback: PASS\n'

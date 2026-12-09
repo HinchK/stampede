@@ -128,6 +128,50 @@ else
   bad "11b seeded half: the seed changed nothing or the body passed anyway"
 fi
 
+# ── 5. a real suite's mid-run death is red, and make test names it ─────────
+# VERDICT-4 criterion 2 — the ticket's own repro shape: a planted unbound
+# variable in a scratch COPY of a real suite (tests/test_arbiter.sh, the
+# ticket's target) must exit non-zero under /bin/bash, and make test must
+# name the suite. Both shapes are derived from the LIVE file: the guarded
+# copy as it ships, and a bare copy with the sentinel adoption
+# sed-reverted — the old shape. That derivation is the pair: if the
+# adoption is ever reverted in the real suites, 12a/12b fail here.
+PAIR_DIR="$T/v4pair"
+mkdir -p "$PAIR_DIR/helpers"
+cp "$ROOT/tests/helpers/suite-guard.sh" "$PAIR_DIR/helpers/suite-guard.sh"
+cp "$ROOT/tests/test_arbiter.sh" "$PAIR_DIR/guarded.sh"
+# plant the death right after the suite's EXIT trap (as the ticket did)
+awk '{ print; if ($0 ~ /^trap '\''suite_guard_wrap cleanup'\'' EXIT$/) print "echo \"$NOPE_V4_PAIR\"" }' \
+  "$PAIR_DIR/guarded.sh" > "$PAIR_DIR/guarded.sh.new" && mv "$PAIR_DIR/guarded.sh.new" "$PAIR_DIR/guarded.sh"
+run_mini v4pair/guarded.sh
+expect 12a "$rc" 1 "a planted unbound death in a copy of test_arbiter.sh exits 1, not the pending 0"
+if aborted v4pair/guarded.sh; then ok "12b the death is named: ABORTED before its summary"; else bad "12b no ABORTED message from the real-suite copy"; fi
+
+# the reverted (old) shape: silent, and on the bash 3.2 floor, a false green
+sed -e '/shared abort sentinel (VERDICT-4)/d' \
+    -e '/helpers\/suite-guard.sh/d' \
+    -e '/^SUITE_DONE=0$/d' \
+    -e 's|trap '\''suite_guard_wrap cleanup'\'' EXIT|trap cleanup EXIT|' \
+    -e '/^SUITE_DONE=1$/d' \
+    "$ROOT/tests/test_arbiter.sh" > "$PAIR_DIR/bare.sh"
+awk '{ print; if ($0 ~ /^trap cleanup EXIT$/) print "echo \"$NOPE_V4_PAIR\"" }' \
+  "$PAIR_DIR/bare.sh" > "$PAIR_DIR/bare.sh.new" && mv "$PAIR_DIR/bare.sh.new" "$PAIR_DIR/bare.sh"
+run_mini v4pair/bare.sh
+if aborted v4pair/bare.sh; then bad "12c the old shape never names its death — it did"; else ok "12c the reverted shape stays silent (no ABORTED message)"; fi
+if [[ "${BASH_VERSINFO[0]}" -lt 4 ]]; then
+  # the exact false green this ticket exists to close (bash 3.2 pending rc 0)
+  expect 12d "$rc" 0 "control: the reverted copy still false-greens on the 3.2 floor"
+fi
+
+# make test reports the aborting suite by name
+if make -C "$ROOT" test TESTS="$PAIR_DIR/guarded.sh" >"$T/v4pair/make.out" 2>"$T/v4pair/make.err"; then
+  bad "12e make test should fail on the aborting suite copy"
+elif grep -qF "FAILED: $PAIR_DIR/guarded.sh" "$T/v4pair/make.err"; then
+  ok "12e make test names the aborting suite (FAILED: …/v4pair/guarded.sh)"
+else
+  bad "12e make test failed without naming the suite: $(tail -2 "$T/v4pair/make.err")"
+fi
+
 # ── summary ────────────────────────────────────────────────────────────────
 # shellcheck disable=SC2034  # read by suite_guard_wrap when the EXIT trap fires
 SUITE_DONE=1

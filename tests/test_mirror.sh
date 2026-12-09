@@ -5,6 +5,10 @@
 # The suite never reaches a real herdr, Herdr.app or core.
 set -u
 
+# shellcheck disable=SC1091  # shared abort sentinel (VERDICT-4)
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/helpers/suite-guard.sh"
+SUITE_DONE=0
+
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 PASS=0
 FAIL=0
@@ -25,7 +29,7 @@ count_is() { # WANT LABEL GOT
 PY=$(cd "$ROOT" && bash lib/pyenv.sh) || PY=""
 REAL_JQ=${MIRROR_TEST_JQ:-$(command -v jq)}
 SCRATCH=$(mktemp -d /tmp/test-mirror.XXXXXX)
-trap 'rm -rf "$SCRATCH"' EXIT
+trap 'suite_guard_wrap rm -rf "$SCRATCH"' EXIT
 mkdir -p "$SCRATCH/bin"
 printf '#!/bin/bash\nexec "%s" "$@"\n' "$REAL_JQ" > "$SCRATCH/bin/jq"
 chmod +x "$SCRATCH/bin/jq"
@@ -956,4 +960,6 @@ has "$(err_text)" 'space.close' \
   || bad 'extra: a dying label fails the run with the close command'
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
+# shellcheck disable=SC2034  # read by suite_guard_wrap when the EXIT trap fires
+SUITE_DONE=1
 [[ "$FAIL" -eq 0 ]]
