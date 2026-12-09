@@ -12,7 +12,7 @@ parent: maps/verdict-trust.md
 
 ## Intended Outcome
 
-A `STALE` or unresolvable `ARCH DONE` anchor that stays visible in a pane is recorded once and fed back once. A cleaned-up tree at the same sha is still gated.
+A `STALE` or unresolvable `ARCH DONE` anchor that stays visible in a pane is recorded once and fed back once. A nudge that is lost is retried until it is delivered. A cleaned-up tree at the same sha is still gated.
 
 ## Background
 
@@ -25,6 +25,8 @@ The defect was reproduced on `main` at `5d13d85` by the repository audit of 2026
 The fix was written on 2026-12-06 and sat in a stash until 2026-12-08. It is landed by [VERDICT-2](verdict-2-land-recovered-drift-dedup-and-session.md) in one commit with [SESSION-1](session-1-session-id-on-ledger-rows.md). Their `owns:` overlap on `loop-bot-herd.sh` on purpose.
 
 ## Done-Criteria
+
+Criteria 1, 2 and 4 were revised on 2026-12-09, after the independent review of the pull request that landed this ticket; criterion 1 says how.
 
 1. `_drift_already_recorded TICKET SHA KIND` returns 0 only when the latest record for that commit carries that drift kind **and its nudge was delivered** (the row's `"notified"` is `true`). The harvest then skips the row and the nudge. In pane mode the nudge goes first and the row records whether it was delivered; a lost nudge is retried on the next pass. *(Amended 2026-12-09 after review: the first wording let one lost prompt silence every later pass.)*
 2. Headless batches keep one row per attempt: the check returns 1 whenever `_headless_active` is true, so `max_verdict_attempts` still counts each stale verdict. The row is written before the ceiling check there, because the ceiling counts rows.

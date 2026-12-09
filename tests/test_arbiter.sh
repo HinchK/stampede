@@ -202,6 +202,8 @@ check "2f a verdict record succeeds when the session id cannot be minted (rc=$rc
 cks 2FM integration_red "2f the RED integration outcome is on record despite the failed mint"
 check "2f no row anywhere carries an empty session_id" \
   '! jq -e -s "any(.[]; .session_id == \"\")" "$Q" "$SV" >/dev/null'
+check "2f the rows written without a mint carry no session_id at all (absent, not some other value)" \
+  'jq -e -s "[.[] | select((.ticket|tostring) == \"2FM\")] | (length > 0) and all(.[]; .session_id == null)" "$Q" "$SV" >/dev/null'
 
 # ── 2g. SESSION-1: a caller-supplied session_id wins; a non-object row is refused
 _arb_queue_write record '{"ts":1,"ticket":"2G1","seat":"seat-a","sha":"'"$SHA_2F"'","status":"queued","session_id":"swarm-custom"}' >/dev/null

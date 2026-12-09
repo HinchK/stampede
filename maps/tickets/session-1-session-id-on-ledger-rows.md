@@ -12,7 +12,7 @@ parent: maps/verdict-trust.md
 
 ## Intended Outcome
 
-Every verdict row and every `integration.jsonl` row carries the telemetry `session_id`, and each dispatch writes a `dispatch.prompt` event with its measured prompt size. A run's traces, verdicts and queue can then be joined on one key.
+Every verdict row and every `integration.jsonl` row carries the project's telemetry `session_id`, and each `loop-bot-herd.sh dispatch` writes a `dispatch.prompt` event with its measured prompt size. The traces, verdicts and queue written under one state directory can then be joined on one key. A failed session-id mint never blocks a ledger write: the field is left out.
 
 ## Background
 
@@ -25,6 +25,8 @@ The prompt size is measured in bytes, not characters, because the PTY buffer lim
 The fix was written on 2026-12-06, for the `army score` prompt-size proxy, and sat in a stash until 2026-12-08. It is landed by [VERDICT-2](verdict-2-land-recovered-drift-dedup-and-session.md) in one commit with [DRIFT-DEDUP-1](drift-dedup-1-stale-verdict-recorded-once.md). Their `owns:` overlap on `loop-bot-herd.sh` on purpose.
 
 ## Done-Criteria
+
+Criteria 1 and 4 were revised on 2026-12-09, after the independent review of the pull request that landed this ticket; criterion 1 says how.
 
 1. Queue rows: `_arb_queue_write` adds `session_id` to each `record` row and each `enqueue` row. A caller-supplied `session_id` wins. The id is minted only for those two operations and for the verdict record; a failed mint leaves the field out and never blocks the write, and a row that is not a JSON object is refused. *(Amended 2026-12-09 after review: the mint used to run for every queue operation, untolerated.)*
 2. Verdict rows: `_arb_verdict_record` adds `session_id`; the supervisor's `_verdict_evidence` adds it whenever `SESSION_ID` is set.

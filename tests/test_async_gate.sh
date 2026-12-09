@@ -19,6 +19,14 @@ PASS=0
 FAIL=0
 
 cleanup() {
+  local rc=$?
+  # On a failing exit, show what the section 22 harvests said. They are called
+  # bare, so a set -e death inside them is this suite's failure mode, and
+  # their stderr would otherwise vanish with the scratch directory.
+  if (( rc != 0 )) && [[ -s "${TEST_DIR:-}/h22.err" ]]; then
+    printf '--- tests/test_async_gate.sh: stderr of the section 22 harvests ---\n' >&2
+    cat "$TEST_DIR/h22.err" >&2
+  fi
   # kill any gate jobs still running so the scratch repo can be removed
   local j pid
   for j in "$GATES"/*.job; do
@@ -1242,7 +1250,8 @@ VERDICT_A=""
 
 # [22e/22f] seeded pair, headless: the attempt ceiling can only count a stale
 # re-verdict because the skip short-circuits in headless mode (one row per
-# attempt). Each half uses its own ticket; the mode is restored in the body.
+# attempt). Each half uses its own ticket. The two variables are put back to
+# their prior values after each half, the way section 21 does with G21_REAL_LOOP.
 sd22h_body='
   export HEADLESS_MODE=1 CONFIG_HEADLESS_MAX_ATTEMPTS=2
   G22HS=$(git -C "$WTA" rev-parse HEAD)
@@ -1251,18 +1260,22 @@ sd22h_body='
   harvest_verdicts >/dev/null 2>&1
   printf "ARCH DONE #%s %s\n" "$SD_T" "$G22HS" > "$STATE/logs/seat-a.log"
   harvest_verdicts >/dev/null 2>&1
-  rm -f "$WTA/stray22hs.txt"; unset HEADLESS_MODE CONFIG_HEADLESS_MAX_ATTEMPTS
+  rm -f "$WTA/stray22hs.txt"
   headless_attempt_count "$SD_T" "$LOG" | grep -qx 2
 '
+G22_HL_WAS="${HEADLESS_MODE-__unset__}"; G22_HMA_WAS="${CONFIG_HEADLESS_MAX_ATTEMPTS-__unset__}"
+restore_var() { if [[ "$2" == __unset__ ]]; then unset "$1"; else export "$1=$2"; fi; }
 SD_T=S22H0
 if eval "$sd22h_body" >/dev/null 2>&1; then assert_ok 22e "healthy half: headless counts two stale passes"
 else assert_bad 22e "healthy half: the headless attempt count is not 2"; fi
+restore_var HEADLESS_MODE "$G22_HL_WAS"; restore_var CONFIG_HEADLESS_MAX_ATTEMPTS "$G22_HMA_WAS"
 SD_T=S22H1
 if with_seeded_defect _drift_already_recorded '/_headless_active && return 1/d' "$sd22h_body"; then
   assert_ok 22f "seeded half: without the headless short-circuit the ceiling cannot count a stale re-verdict"
 else
   assert_bad 22f "headless still counted 2 without the short-circuit: no teeth, or the seed rotted"
 fi
+restore_var HEADLESS_MODE "$G22_HL_WAS"; restore_var CONFIG_HEADLESS_MAX_ATTEMPTS "$G22_HMA_WAS"
 unset SD_T
 
 # [1f7/1f8] seeded pair for 1f6: the supervisor's own verdict rows carry the
