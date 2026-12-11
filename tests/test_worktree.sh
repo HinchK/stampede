@@ -558,6 +558,40 @@ fi
 git -C "$HL_REPO" worktree unlock "$HL_REPO/.herdr-swarm/worktrees/ghost-seat" >/dev/null 2>&1 || true
 git -C "$HL_REPO" worktree prune >/dev/null 2>&1 || true
 
+# ── 17. down targets the ledger's workspace and closes only one it created ──
+# The caller runs `down` from their own workspace (wMINE), whose panes also
+# sit in the repo dir; the swarm lives in wSWARM.
+R17="$TEST_DIR/down17"; mkdir -p "$R17/.herdr-swarm"; R17=$(cd "$R17" && pwd -P)
+L17="$TEST_DIR/down17.log"
+herdr() {
+  case "$1 $2" in
+    "workspace list") printf '{"result":{"workspaces":[{"workspace_id":"wMINE"},{"workspace_id":"wSWARM"}]}}\n' ;;
+    "pane list") printf '{"result":{"panes":[{"pane_id":"%s:p1","cwd":"%s"}]}}\n' "${4:-}" "$R17" ;;
+    "agent list") printf '{"result":{"agents":[{"name":"s-a","workspace_id":"wSWARM","pane_id":"wSWARM:p1","cwd":"%s"}]}}\n' "$R17" ;;
+    "pane close") printf 'pane-close %s\n' "$3" >> "$L17" ;;
+    "workspace close") printf 'ws-close %s\n' "$3" >> "$L17" ;;
+    "notification show") return 0 ;;
+    *) return 1 ;;
+  esac
+}
+ledger17() { # CREATED_JSON
+  jq -cn --argjson c "$1" '{version: 2, workspace_id: "wSWARM", seats: [
+    {name: "s-a", kind: "agy", pane: "wSWARM:p1", isolated: false}]}
+    + (if $c == null then {} else {workspace_created: $c} end)' > "$R17/.herdr-swarm/seats.json"
+}
+ledger17 null; : > "$L17"
+HERDR_WORKSPACE_ID=wMINE swarm_down "$R17" 1 0 >/dev/null 2>&1 || true
+check "17a down from another workspace closes the swarm's recorded pane" 'grep -qx "pane-close wSWARM:p1" "$L17"'
+check "17b a ledger without workspace_created closes no workspace" '! grep -q "^ws-close" "$L17"'
+ledger17 false; : > "$L17"
+HERDR_WORKSPACE_ID=wMINE swarm_down "$R17" 1 0 >/dev/null 2>&1 || true
+check "17c a reused workspace (workspace_created false) is kept" '! grep -q "^ws-close" "$L17"'
+ledger17 true; : > "$L17"
+HERDR_WORKSPACE_ID=wMINE swarm_down "$R17" 1 0 >/dev/null 2>&1 || true
+check "17d a created workspace is closed, and it is the swarm's, not the caller's" \
+  'grep -qx "ws-close wSWARM" "$L17" && ! grep -q "ws-close wMINE" "$L17"'
+unset -f herdr ledger17
+
 # ── summary ────────────────────────────────────────────────────────────────
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 (( FAIL == 0 ))

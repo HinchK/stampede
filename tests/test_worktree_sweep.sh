@@ -356,5 +356,27 @@ PATH="$STUBBIN:$PATH" "$SWEEP" "$REPO14" --apply --force --slug "$SLUG11" >/dev/
 check "14f" "manual --force still salvages a ledgerless dirty worktree" \
   '[[ ! -d "$REPO14/.herdr-swarm/worktrees/arch_man" ]]'
 
+# 15. Gitignored files are work too: a merged worktree holding only an
+# ignored file (a .env, local data) is not SAFE and survives --apply.
+REPO15="$TEST_DIR/repo15"; mkdir -p "$REPO15"
+git -C "$REPO15" init -q -b main
+git -C "$REPO15" config user.email t@example.com
+git -C "$REPO15" config user.name "T"
+printf '.env\n' > "$REPO15/.gitignore"
+git -C "$REPO15" add .gitignore
+git -C "$REPO15" commit -qm "ignore .env"
+git -C "$REPO15" branch ign-merged
+WT15="$TEST_DIR/wt-ign"
+git -C "$REPO15" worktree add "$WT15" ign-merged >/dev/null 2>&1
+printf 'SECRET=keep-me\n' > "$WT15/.env"
+OUT=$("$SWEEP" "$REPO15" 2>&1) || true
+check "15a" "an ignored-only merged worktree is not SAFE" '[[ "$OUT" != *"[SAFE]"*"wt-ign"* ]]'
+"$SWEEP" "$REPO15" --apply >/dev/null 2>&1 || true
+check "15b" "--apply keeps the worktree and its ignored file" \
+  '[[ "$(cat "$WT15/.env" 2>/dev/null)" == "SECRET=keep-me" ]]'
+"$SWEEP" "$REPO15" --apply --force >/dev/null 2>&1 || true
+check "15c" "--apply --force still keeps the ignored file" \
+  '[[ "$(cat "$WT15/.env" 2>/dev/null)" == "SECRET=keep-me" ]] || compgen -G "$REPO15/.herdr-swarm/salvage/*/.env" >/dev/null'
+
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1
