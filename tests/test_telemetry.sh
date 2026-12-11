@@ -7,16 +7,20 @@
 # replays what `log` wrote.
 
 set -u
+
+# shellcheck disable=SC1091  # shared abort sentinel (VERDICT-4)
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/helpers/suite-guard.sh"
+SUITE_DONE=0
 PASS=0; FAIL=0
 ok()  { PASS=$((PASS+1)); printf '  ✓ %s\n' "$1"; }
 bad() { FAIL=$((FAIL+1)); printf '  ✗ %s\n' "$1"; }
 
 REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 SCRATCH=$(mktemp -d /tmp/stampede-telemetry.XXXXXX)
-trap 'rm -rf "$SCRATCH"' EXIT
+trap 'suite_guard_wrap rm -rf "$SCRATCH"' EXIT
 
 PY=python3
-command -v "$PY" >/dev/null 2>&1 || { printf 'test_telemetry: SKIP — no python3\n'; exit 0; }
+command -v "$PY" >/dev/null 2>&1 || { printf 'test_telemetry: cannot run — no python3 (remedy: install python 3; the telemetry module is stdlib-only)\n' >&2; SUITE_DONE=1; exit 1; }
 T="$REPO_ROOT/lib/telemetry.py"
 
 echo "==> telemetry envelope + round-trip (PUB-10)"
@@ -74,4 +78,6 @@ n=$("$PY" "$T" stream s1 "$SCRATCH" --once | grep -c 'REVIEW]')
 [[ "$n" -eq 2 ]] && ok "neutral review events badge as plain REVIEW" || bad "plain REVIEW count: $n"
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
+# shellcheck disable=SC2034  # read by suite_guard_wrap when the EXIT trap fires
+SUITE_DONE=1
 [[ "$FAIL" -eq 0 ]]

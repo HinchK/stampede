@@ -8,19 +8,24 @@
 # file mtimes change across runs), and the fresh-clone empty state.
 
 set -u
+
+# shellcheck disable=SC1091  # shared abort sentinel (VERDICT-4)
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/helpers/suite-guard.sh"
+SUITE_DONE=0
 PASS=0; FAIL=0
 ok()  { PASS=$((PASS+1)); printf '  ✓ %s\n' "$1"; }
 bad() { FAIL=$((FAIL+1)); printf '  ✗ %s\n' "$1"; }
 
 REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 SCRATCH=$(mktemp -d /tmp/stampede-status.XXXXXX)
-trap 'rm -rf "$SCRATCH"' EXIT
+trap 'suite_guard_wrap rm -rf "$SCRATCH"' EXIT
 REPO="$SCRATCH/repo"
 mkdir -p "$REPO/.herdr-swarm/traces"
 
 if ! command -v jq >/dev/null 2>&1; then
-  printf 'test_cli_status: SKIP — jq not on PATH (a stampede preflight dependency)\n'
-  exit 0
+  printf 'test_cli_status: cannot run — jq not on PATH, a stampede preflight dependency (remedy: brew install jq)\n' >&2
+  SUITE_DONE=1
+  exit 1
 fi
 
 # ── fixtures ────────────────────────────────────────────────────────────────
@@ -77,8 +82,9 @@ EOF
 # shellcheck disable=SC1091
 source "$REPO_ROOT/lib/pyenv.sh"
 if ! resolve_python >/dev/null 2>&1; then
-  printf 'test_cli_status: SKIP — no tomllib-capable interpreter on PATH\n'
-  exit 0
+  printf 'test_cli_status: cannot run — no tomllib-capable interpreter on PATH (remedy: install python >= 3.11, e.g. brew install python@3.12, or export PYTHON_BIN=/path/to/python3.11+)\n' >&2
+  SUITE_DONE=1
+  exit 1
 fi
 
 export REPO_DIR="$REPO"
@@ -432,4 +438,6 @@ printf '%s' "$phout" | grep -q 'seats: INDETERMINATE (basis: seats.json unreadab
 mv "$SCRATCH/seats.parked" "$R4/.herdr-swarm/seats.json"
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
+# shellcheck disable=SC2034  # read by suite_guard_wrap when the EXIT trap fires
+SUITE_DONE=1
 [[ "$FAIL" -eq 0 ]]

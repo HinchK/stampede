@@ -1,5 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
+
+# shellcheck disable=SC1091  # shared abort sentinel (VERDICT-4)
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/helpers/suite-guard.sh"
+SUITE_DONE=0
 # tests/test_seating.sh — lib/seating.sh unit suite (SEATMOD-1)
 #
 # Drives seat_boot directly at the module seam: the SEAT_* env contract in,
@@ -20,7 +24,7 @@ set -euo pipefail
 #   J  absent+isolated → worktree provisioned, ledger isolated=true
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 TMP=$(mktemp -d)
-trap 'rm -rf "$TMP"' EXIT
+trap 'suite_guard_wrap rm -rf "$TMP"' EXIT
 
 mod_env() { # fresh target repo + sourced module + env contract + seeded fake
   SEAT_CELL=$(mktemp -d)
@@ -293,4 +297,6 @@ PY
 grep -q 'locked.*seated: arch-one' < <(git worktree list --porcelain) \
   || { echo 'J: worktree not locked as seated' >&2; git worktree list --porcelain >&2; exit 1; }
 
+# shellcheck disable=SC2034  # read by suite_guard_wrap when the EXIT trap fires
+SUITE_DONE=1
 printf 'test_seating: PASS\n'

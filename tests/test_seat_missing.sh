@@ -1,5 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
+
+# shellcheck disable=SC1091  # shared abort sentinel (VERDICT-4)
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/helpers/suite-guard.sh"
+trap 'suite_guard_wrap true' EXIT
+SUITE_DONE=0
 # tests/test_seat_missing.sh — missing-seat visibility (D4)
 #
 # A seat whose launch fails on every chain kind never reaches the ledger,
@@ -94,10 +99,12 @@ set -e
 grep -q "arch-1" "$ENV_DIR/up.log" || { echo "A: failed-seat summary does not name the arch seat" >&2; tail -20 "$ENV_DIR/up.log" >&2; exit 1; }
 if grep -q '"swarm_ready"' < <(traces_of "$ENV_DIR/fresh project"); then
   echo "A: swarm_ready emitted despite a broken critical seat" >&2
+  SUITE_DONE=1
   exit 1
 fi
 if grep -q 'loop-bot-herd.sh' "$FAKE_HERDR_LOG"; then
   echo "A: supervisor watch started before verification succeeded" >&2
+  SUITE_DONE=1
   exit 1
 fi
 [[ -f "$ENV_DIR/fresh project/.herdr-swarm/intake-hold" ]] \
@@ -116,16 +123,19 @@ grep -q "Startup stopped" "$ENV_DIR/up.log" || { echo "B: stopped launch does no
 grep -q "re-run" "$ENV_DIR/up.log" || { echo "B: stopped launch does not say how to retry" >&2; tail -30 "$ENV_DIR/up.log" >&2; exit 1; }
 if grep -q 'Swarm Setup Complete' "$ENV_DIR/up.log"; then
   echo "B: setup was marked complete after a skipped seat" >&2
+  SUITE_DONE=1
   exit 1
 fi
 if grep -q '"swarm_ready"' < <(traces_of "$ENV_DIR/fresh project"); then
   echo "B: swarm_ready emitted after a skipped seat" >&2
+  SUITE_DONE=1
   exit 1
 fi
 [[ -f "$ENV_DIR/fresh project/.herdr-swarm/intake-hold" ]] \
   || { echo "B: skipped seat released ticket intake" >&2; exit 1; }
 if grep -q 'loop-bot-herd.sh' "$FAKE_HERDR_LOG"; then
   echo "B: supervisor watch started after a skipped seat" >&2
+  SUITE_DONE=1
   exit 1
 fi
 
@@ -165,6 +175,7 @@ set -e
 if grep -q "Startup stopped" "$ENV_DIR/up2.log"; then
   echo "B2: rerun still stopped after teardown" >&2
   tail -30 "$ENV_DIR/up2.log" >&2
+  SUITE_DONE=1
   exit 1
 fi
 python3 - "$ENV_DIR/fresh project/.herdr-swarm/seats.json" <<'PY'
@@ -251,6 +262,7 @@ set -e
 grep -q "arch-1" "$ENV_DIR/up.log" || { echo "C: failed-seat summary does not name arch seat on config-less target" >&2; tail -20 "$ENV_DIR/up.log" >&2; exit 1; }
 if grep -q '"swarm_ready"' < <(traces_of "$ENV_DIR/fresh project"); then
   echo "C: swarm_ready emitted despite broken critical seat on config-less target" >&2
+  SUITE_DONE=1
   exit 1
 fi
 [[ -f "$ENV_DIR/fresh project/.herdr-swarm/config.path" ]] \
@@ -275,6 +287,7 @@ set -e
 grep -q "arch-2" "$ENV_DIR/up.log" || { echo "E: mode a did not name the missing arch_2 seat" >&2; tail -30 "$ENV_DIR/up.log" >&2; exit 1; }
 if grep -q '"swarm_ready"' < <(traces_of "$ENV_DIR/fresh project"); then
   echo "E: swarm_ready emitted with a missing critical seat in mode a" >&2
+  SUITE_DONE=1
   exit 1
 fi
 
@@ -333,10 +346,12 @@ set -e
 grep -q "looper-" "$ENV_DIR/up.log" || { echo "H: failed-seat summary does not name the looper" >&2; tail -30 "$ENV_DIR/up.log" >&2; exit 1; }
 if grep -q '"swarm_ready"' < <(traces_of "$ENV_DIR/fresh project"); then
   echo "H: swarm_ready emitted despite a missing orchestrator" >&2
+  SUITE_DONE=1
   exit 1
 fi
 if grep -q 'loop-bot-herd.sh' "$FAKE_HERDR_LOG"; then
   echo "H: supervisor watch started despite the failed launch" >&2
+  SUITE_DONE=1
   exit 1
 fi
 
@@ -393,11 +408,13 @@ grep -E 'looper-.*agy' "$ENV_DIR/status.log" \
 if grep -Eqi 'agentless|[[:space:]]shell[[:space:]]' < <(grep -E 'looper-' "$ENV_DIR/status.log"); then
   echo "K: status describes the looper as agentless/shell" >&2
   grep -E 'looper-' "$ENV_DIR/status.log" >&2
+  SUITE_DONE=1
   exit 1
 fi
 if grep -qi 'suite gate' "$ENV_DIR/status.log"; then
   echo "K: status printed a suite-gate warning with a runnable TEST_CMD" >&2
   cat "$ENV_DIR/status.log" >&2
+  SUITE_DONE=1
   exit 1
 fi
 set +e
@@ -406,4 +423,6 @@ k_rc=$?
 set -e
 [[ "$k_rc" -eq 0 ]] || { echo "K: verify exited $k_rc after healthy launch" >&2; cat "$ENV_DIR/verify.log" >&2; exit 1; }
 
+# shellcheck disable=SC2034  # read by suite_guard_wrap when the EXIT trap fires
+SUITE_DONE=1
 printf 'test_seat_missing: PASS\n'

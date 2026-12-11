@@ -14,10 +14,14 @@
 # (telemetry-stream, supervisor, worklog, handoff) live in a dedicated
 # 'logs' tab; 'ops' holds interactive agent seats only.
 set -euo pipefail
+
+# shellcheck disable=SC1091  # shared abort sentinel (VERDICT-4)
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/helpers/suite-guard.sh"
+SUITE_DONE=0
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 ENV_DIR=$(mktemp -d)
 T=""
-trap 'rm -rf "$ENV_DIR" ${T:+"$T"}' EXIT
+trap 'suite_guard_wrap rm -rf "$ENV_DIR" ${T:+"$T"}' EXIT
 
 cat > "$ENV_DIR/herdr" <<'PY'
 #!/usr/bin/env python3
@@ -48,11 +52,13 @@ check_and_relocate_geometry w1 w1:p2 w1:p4 w1:p5
 if [[ -f "$HERDR_LOG" ]] && grep -Eq '"tab", "create"|"pane", "move"' "$HERDR_LOG"; then
   echo "cramped panes created a rescue tab or tried to move" >&2
   cat "$HERDR_LOG" >&2
+  SUITE_DONE=1
   exit 1
 fi
 
 if grep -n 'check_and_relocate_geometry' "$ROOT/herdr-loop-swarm.sh" >/dev/null; then
   echo "launcher still runs the geometry rescue" >&2
+  SUITE_DONE=1
   exit 1
 fi
 
@@ -92,6 +98,7 @@ json.dump({'workspaces': [], 'tabs': [
 PY
 if enforce_tab_pane_limit w1 4 >/dev/null 2>"$T/enf.err"; then
   echo 'enforce_tab_pane_limit passed a 5-pane tab' >&2
+  SUITE_DONE=1
   exit 1
 fi
 grep -q 'w1:t2' "$T/enf.err" \
@@ -162,4 +169,6 @@ ops_agents = {p for p in agent_panes if p in ops_ids}
 assert ops_ids == ops_agents, ('ops tab holds non-agent panes', ops_ids ^ ops_agents)
 print('layout invariants verified')
 PY
+# shellcheck disable=SC2034  # read by suite_guard_wrap when the EXIT trap fires
+SUITE_DONE=1
 echo "ok: no tab exceeds 4 panes (logs tab carries the model-free views)"

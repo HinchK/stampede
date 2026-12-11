@@ -7,6 +7,10 @@
 # Never touches a live workspace.
 
 set -u
+
+# shellcheck disable=SC1091  # shared abort sentinel (VERDICT-4)
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/helpers/suite-guard.sh"
+SUITE_DONE=0
 PASS=0; FAIL=0
 ok()   { PASS=$((PASS+1)); printf '  ✓ %s\n' "$1"; }
 bad()  { FAIL=$((FAIL+1)); printf '  ✗ %s\n' "$1"; }
@@ -16,7 +20,7 @@ check() { # desc, want_rc, got_rc
 
 REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 SCRATCH=$(mktemp -d /tmp/stampede-cli.XXXXXX)
-trap 'rm -rf "$SCRATCH"' EXIT
+trap 'suite_guard_wrap rm -rf "$SCRATCH"' EXIT
 
 mkdir -p "$SCRATCH/bin" "$SCRATCH/lib/cli"
 cp "$REPO_ROOT/bin/stampede" "$SCRATCH/bin/stampede"
@@ -127,8 +131,17 @@ reply=$(printf '%s\n' "$*" | sed -nE 's/.*REPLY CHANNEL: write your complete res
 printf 'ARCH DONE #%s %s\n' "${tid:-unknown}" "$sha"
 EOF
 chmod +x "$HB_BIN/opencode"
+# VERDICT-4: the headless e2e sections ([9], [10], …) drive the real harness,
+# which fail-closes without timeout(1). A silently skipped section is a false
+# green (probed 2026-12-09: with both binaries hidden the suite reported
+# "38 passed, 0 failed"). Refuse once, with the remedy, instead.
+if ! command -v gtimeout >/dev/null 2>&1 && ! command -v timeout >/dev/null 2>&1; then
+  printf 'test_cli: cannot run the headless e2e sections — neither timeout nor gtimeout resolves (remedy: brew install coreutils for gtimeout, or put timeout(1) on PATH)\n' >&2
+  SUITE_DONE=1
+  exit 1
+fi
 # timeout(1) is required by the harness (fail-closed otherwise); reuse the
-# machine's own if present, else the e2e degrades to the skip note below.
+# machine's own when present (the guard above makes one of these resolve).
 if command -v gtimeout >/dev/null 2>&1; then ln -s "$(command -v gtimeout)" "$HB_BIN/timeout"
 elif command -v timeout >/dev/null 2>&1; then ln -s "$(command -v timeout)" "$HB_BIN/timeout"; fi
 # jq must be on the stripped HB_PATH too: when pyenv resolves to a python
@@ -620,4 +633,6 @@ EOS
 fi
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
+# shellcheck disable=SC2034  # read by suite_guard_wrap when the EXIT trap fires
+SUITE_DONE=1
 [[ "$FAIL" -eq 0 ]]

@@ -17,6 +17,13 @@ pre-1.0: the public surface is not frozen.
   never blocks a ledger write; the field is simply left out.
 
 ### Fixed
+- A suite that dies before its summary exits 0 on the bash 3.2 floor (an unbound variable and a failed `source`
+  both leave a pending status of 0), so `make test` called dead suites green. Every suite now adopts the abort
+  sentinel `tests/helpers/suite-guard.sh`: a mid-run death is red and named unless the suite reaches its own
+  summary. Deliberate guard exits are no longer mislabelled as aborts, prerequisite gaps (jq, a tomllib Python,
+  `timeout(1)`) fail once with the remedy instead of printing SKIP and exiting 0, toothless `[[ … ]] && ok`
+  assertions gained `|| bad`, and the killed-drain test ends the drain's whole process tree, gate child
+  included (VERDICT-4).
 - A stale or unresolvable `ARCH DONE` anchor that stays visible in a pane is recorded once per (ticket, sha, kind)
   once its nudge has been delivered, instead of once per supervisor pass (DRIFT-DEDUP-1); one live ledger had held
   109 rows for 2 tickets. A nudge that is lost is retried on the next pass, and each row says whether it was

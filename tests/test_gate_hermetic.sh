@@ -6,6 +6,10 @@
 # hidden-binary sections are the Python fallback's coverage.
 set -euo pipefail
 
+# shellcheck disable=SC1091  # shared abort sentinel (VERDICT-4)
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/helpers/suite-guard.sh"
+SUITE_DONE=0
+
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
 PASS=0; FAIL=0
 ok()  { printf '  ✓ %s\n' "$1"; PASS=$((PASS + 1)); }
@@ -27,7 +31,7 @@ D=$(cd "$D" && pwd -P)
 T1="$D/tmp-one"
 T2="$D/tmp-two"
 mkdir -p "$T1" "$T2"
-trap 'rm -rf "$D"' EXIT
+trap 'suite_guard_wrap rm -rf "$D"' EXIT
 
 # gate_in ENV_ASSIGNMENTS... -- SUITE_CMD [PROFILE] → the gate's output, from a
 # fresh bash whose environment is exactly the assignments given. A failing
@@ -285,4 +289,6 @@ grep -q 'worktrees/arbiter-' "$SCRIPT_DIR/lib/arbiter.sh" \
   && bad "gate worktree path still contains 'arbiter'" || ok "gate worktree path has no 'arbiter' substring"
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
+# shellcheck disable=SC2034  # read by suite_guard_wrap when the EXIT trap fires
+SUITE_DONE=1
 (( FAIL == 0 ))

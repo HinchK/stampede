@@ -1,8 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
+
+# shellcheck disable=SC1091  # shared abort sentinel (VERDICT-4)
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/helpers/suite-guard.sh"
+SUITE_DONE=0
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 TMP=$(mktemp -d)
-trap 'rm -rf "$TMP"' EXIT
+trap 'suite_guard_wrap rm -rf "$TMP"' EXIT
 TARGET="$TMP/fresh project"
 mkdir -p "$TARGET" "$TMP/bin"
 git -C "$TARGET" init -q
@@ -70,12 +74,16 @@ watch_calls_after=$(python3 -c 'import json,sys; print(sum(1 for line in open(sy
 
 if FAKE_HERDR_FAIL_WAIT=1 "$ROOT/herdr-loop-swarm.sh" up "$TARGET" --mode a > "$TMP/unready.log" 2>&1; then
   echo 'auto-queue accepted unready critical seats' >&2
+  SUITE_DONE=1
   exit 1
 fi
 grep -q 'Critical seat not ready:' "$TMP/unready.log" || { cat "$TMP/unready.log"; exit 1; }
 grep -q 'auto-queue requires verified critical seats' "$TMP/unready.log" || { cat "$TMP/unready.log"; exit 1; }
 if grep -q 'bad: command not found' "$TMP/unready.log"; then
   cat "$TMP/unready.log"
+  SUITE_DONE=1
   exit 1
 fi
+# shellcheck disable=SC2034  # read by suite_guard_wrap when the EXIT trap fires
+SUITE_DONE=1
 printf 'test_frontier_launch: PASS\n'
