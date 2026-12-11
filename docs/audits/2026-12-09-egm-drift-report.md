@@ -1,5 +1,7 @@
 # EGM drift report, 2026-12-09
 
+Ticket: EGM-1 (#235). Corrected 2026-12-10 after the #230 review: the `lib/EGM.md` helper list and the closing section.
+
 Method: every identifier in each EGM.md was grepped against its source dir (all found). Public functions defined in `lib/*.sh` and `lib/cli/*.sh` were checked for coverage in the matching contract. Behavioral claims came from scout reports and were not re-read line by line.
 
 ## EGM.md
@@ -10,7 +12,7 @@ Method: every identifier in each EGM.md was grepped against its source dir (all 
 No drift detected.
 
 ## lib/EGM.md
-- Undocumented helpers: `mirror_*` (check_tools, copy, do, herdr, label, plan_tabs, print_plan, read, refuse, verify); `pf_check_*`, `pf_hygiene_gate_tmp`, `pf_hygiene_lock`, `pf_record`; `providers_exclude_runtime`, `providers_opencode_model_matches`, `providers_opencode_tracked`, `providers_pin_untracked_model`, `providers_write_opencode_model_file`; `show_help`. All are underscore-free but internal by role; decide whether they are public.
+- Undocumented helpers: `pf_hygiene_gate_tmp`, `pf_hygiene_lock`, `pf_record`; `providers_exclude_runtime`, `providers_opencode_model_matches`, `providers_opencode_tracked`, `providers_pin_untracked_model`, `providers_write_opencode_model_file`; `show_help`. None has a leading underscore, but all are internal by role; decide whether they are public. The `mirror_*` and `pf_check_*` helpers are covered as families in `lib/EGM.md`.
 - Contract-vs-`docs/lib-guide.md` reconciliation was not performed beyond spot checks; any disagreement should be treated as a finding.
 
 ## lib/cli/EGM.md
@@ -29,4 +31,4 @@ No drift detected.
 No drift detected.
 
 ## Uncovered by any contract
-- `briefs/`, `maps/`, `tests/`, `plans/` (no source code, intentionally skipped); 34 `tests/*.sh` plus `tests/helpers/sentinel.sh` are being modified by something outside this session.
+- `briefs/`, `maps/`, `tests/`, `plans/` (no source code, intentionally skipped).
