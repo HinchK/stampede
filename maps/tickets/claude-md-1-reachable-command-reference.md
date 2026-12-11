@@ -2,7 +2,7 @@
 id: CLAUDE-MD-1
 title: "Make the command reference reachable and tidy CLAUDE.md"
 type: wayfinder:doc
-status: in_progress
+status: resolved
 assignee: claude
 owns: CLAUDE.md, docs/command-reference.md, maps/tickets/claude-md-1-reachable-command-reference.md
 github_issue: 238
@@ -31,7 +31,21 @@ The same audit found the `lib/arbiter.sh` caller list missing `herdr-loop-swarm.
 ## Verification Step
 
 - `git ls-files docs/command-reference.md` prints the path.
-- `grep -c "docs/command-reference.md" CLAUDE.md` → 2 (link text and target).
+- `grep -o "docs/command-reference.md" CLAUDE.md | wc -l` → 2 (link text and target).
 - `grep -c "Foreign agent configs" CLAUDE.md` → 0.
 - `grep -c 'herdr-loop-swarm.sh`)' CLAUDE.md` → 1.
 - `make check` is green.
+
+## Resolution
+
+Resolved 2026-12-11 by #239 (`873161a`, merged as `bd755cf`); #238 closed by that merge.
+
+Receipts, run on `main` at `bd755cf`:
+
+- `docs/command-reference.md` is tracked.
+- `docs/command-reference.md` appears twice in `CLAUDE.md` (link text and target).
+- `grep -c "Foreign agent configs" CLAUDE.md` → 0
+- `grep -c 'herdr-loop-swarm.sh`)' CLAUDE.md` → 1
+- CI on #239: `make check` passed on macos-latest (6m59s) and ubuntu-latest (6m30s). Local `make check`: 40 suites, 1455 passed, 0 failed.
+
+Open risk: the local, gitignored `.agents/skills/stampede-command-reference` copy duplicates `docs/command-reference.md` and can drift. Delete it or point it at the doc.
