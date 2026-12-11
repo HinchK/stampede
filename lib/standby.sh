@@ -43,7 +43,9 @@ _standby_env() { # TARGET_DIR → exports SLUG/seat names/model/kind via config
   local cfg="$target/swarm.config.toml"
   [[ -f "$cfg" ]] || cfg="${STAMPEDE_CONFIG:-$STANDBY_ROOT/swarm.config.toml}"
   SLUG=$(config_project_slug "$cfg" "$slug_source")
-  eval "$(config_dump_env "$SLUG" "$cfg")"
+  local cfg_env
+  cfg_env=$(config_dump_env "$SLUG" "$cfg") || return 1
+  eval "$cfg_env"
   STANDBY_NAME="${SEAT_NAME_looper_standby:-}"
   LOOPER_NAME="${SEAT_NAME_looper:-looper-$SLUG}"
   STANDBY_KIND="${SEAT_KIND_looper_standby:-opencode}"

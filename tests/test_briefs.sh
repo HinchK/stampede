@@ -195,6 +195,12 @@ M11="$SCRATCH/pwned11"
 render_all_briefs "$RENDER_TGT" "x'+str(__import__('os').system('touch $M11'))+'" >/dev/null 2>&1 || true
 [[ ! -e "$M11" ]] && ok "a quoting slug renders as data and runs nothing" || bad "slug ran as code: $M11 exists"
 
+# [12] an invalid config stops the render instead of falling back to defaults
+printf '[seats.arch_1]\nname = "Arch One"\n' > "$SCRATCH/bad-name.config.toml"
+rm -rf "$RENDER_TGT/.herdr-swarm/briefs"
+STAMPEDE_CONFIG_FILE="$SCRATCH/bad-name.config.toml" render_all_briefs "$RENDER_TGT" "dev" >/dev/null 2>&1 && rc=0 || rc=$?
+[[ $rc -ne 0 ]] && ok "an invalid config fails the render" || bad "render returned 0 on an invalid config"
+
 unset -f herdr
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]]

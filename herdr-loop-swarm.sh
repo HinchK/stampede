@@ -315,8 +315,14 @@ mkdir -p "$TRACE_DIR_PATH"
 # $HERDR_WORKSPACE_ID, which may belong to an outer/nested session targeting
 # a different repo. Empty resolution → create a dedicated workspace.
 WS_LABEL=$(basename "$PWD")
-WS_ID=$(find_workspace_by_cwd "$PWD")
+# A workspace this swarm created wins over the cwd lookup, which would pick
+# the caller's own workspace when `up` runs from another pane in this repo.
+WS_ID=""
 WS_CREATED=false
+if jq -e '.workspace_created == true' "${PWD}/.herdr-swarm/seats.json" >/dev/null 2>&1; then
+  WS_ID=$(ledger_live_workspace "$PWD")
+fi
+[[ -n "$WS_ID" ]] || WS_ID=$(find_workspace_by_cwd "$PWD")
 if [[ -z "$WS_ID" ]]; then
   note "Creating dedicated workspace: ${WS_LABEL} (none bound to this directory)"
   WS_ID=$(herdr workspace create --cwd "$PWD" --label "$WS_LABEL" --no-focus 2>/dev/null \

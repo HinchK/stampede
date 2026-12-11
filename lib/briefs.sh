@@ -76,7 +76,9 @@ render_all_briefs() {
   # Load config variables
   # shellcheck disable=SC1091  # dynamically resolved sibling lib
   source "${SCRIPT_DIR}/lib/config.sh"
-  eval "$(config_dump_env "$slug")"
+  local cfg_env
+  cfg_env=$(config_dump_env "$slug") || return 1
+  eval "$cfg_env"
 
   # Build replacement JSON dictionary.
   # SCRIPT_DIR / ARBITER_BIN: the absolute orchestrator paths, so brief
