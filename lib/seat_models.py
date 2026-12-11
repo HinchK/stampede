@@ -2,6 +2,7 @@
 """Read and edit seat kind/model/effort in swarm.config.toml, line by line."""
 
 import re
+import shutil
 import sys
 import tomllib
 
@@ -111,6 +112,7 @@ def edit(path, out, specs):
         assert (chain(got)[0], got.get("model", "auto"), got.get("effort", "")) == (kind, model, effort), key
     with open(out, "w", encoding="utf-8") as handle:
         handle.write(result)
+    shutil.copymode(path, out)
 
 
 def main(argv):

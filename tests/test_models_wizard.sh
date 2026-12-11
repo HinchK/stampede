@@ -30,6 +30,7 @@ EOF
 printf '#!/bin/sh\n[ "$1" = --version ] && echo claude-stub\nexit 0\n' > "$TMP/bin/claude"
 printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "$HERDR_CALLS"\n' > "$TMP/bin/herdr"
 chmod +x "$TMP/bin/"*
+ln -s /bin/bash "$TMP/bin/bash"  # bash 3.2 is the floor, not the PATH bash
 export PATH="$TMP/bin:$PATH" HERDR_CALLS="$TMP/herdr.calls"
 
 new_repo() {

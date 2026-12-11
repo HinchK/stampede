@@ -44,14 +44,6 @@ _models_in() {
   return 1
 }
 
-_models_list() {
-  local var="MODELS_CACHE_$1"
-  if [[ -z "${!var+x}" ]]; then
-    printf -v "$var" '%s' "$(providers_list_models "$1")"
-  fi
-  printf '%s' "${!var}"
-}
-
 _models_seat_stage() {
   local i="$1" k probe def tier listed effort_levels
   local cur_kind="${S_KINDS[i]%% *}" cur_model="${S_MODEL[i]}" cur_effort="${S_EFFORT[i]}"
@@ -85,7 +77,7 @@ _models_seat_stage() {
   fi
 
   printf '\n  %s2. Model%s %s(%s)%s\n' "$BOLD" "$RESET" "$DIM" "$new_kind" "$RESET"
-  listed=$(_models_list "$new_kind")
+  listed=$(providers_list_models "$new_kind")
   while IFS= read -r k; do [[ -n "$k" ]] && models+=("$k"); done <<<"$listed"
   def=""
   [[ "$new_kind" == "$cur_kind" ]] && def="$cur_model"
@@ -247,6 +239,7 @@ _models_review_write() { # CONFIG STAGED DIR DRY YES EDIT...
       return 0
     fi
     mv "$staged" "$config"
+    finish
     printf '  %s✓ wrote%s %s\n' "$GREEN" "$RESET" "$config"
   fi
 }
