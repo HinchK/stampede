@@ -195,5 +195,13 @@ out=$(bash "$S" status "$T" 2>&1); rc=$?
 [[ "$out" == *"wall:        clear"* && "$out" == *"real looper: live"* && "$out" == *"looper_standby enabled"* ]] \
   && ok 10a "status reports wall/looper/config truthfully" || bad 10a "out=$out"
 
+# ── 11. an invalid config stops standby instead of reading as "disabled" ───
+T11="$SCRATCH/target11"; mkdir -p "$T11/.herdr-swarm"
+printf 'REPO=t/x\nTEST_CMD=make test\n' > "$T11/.herdr-swarm/profile.env"
+printf '[swarm]\nname = "x"\n[seats.looper_standby]\nname = "Looper Standby"\nenabled = true\n' > "$T11/swarm.config.toml"
+out=$(bash "$S" up "$T11" 2>&1); rc=$?
+[[ $rc -ne 0 && "$out" == *"config error"* && "$out" != *"is disabled in config"* ]] \
+  && ok 11a "invalid config fails closed with the config error" || bad 11a "rc=$rc out=$out"
+
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]]

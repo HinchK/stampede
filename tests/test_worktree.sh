@@ -590,6 +590,23 @@ ledger17 true; : > "$L17"
 HERDR_WORKSPACE_ID=wMINE swarm_down "$R17" 1 0 >/dev/null 2>&1 || true
 check "17d a created workspace is closed, and it is the swarm's, not the caller's" \
   'grep -qx "ws-close wSWARM" "$L17" && ! grep -q "ws-close wMINE" "$L17"'
+check "17e ledger_live_workspace returns the ledger's workspace while it holds a pane in the repo" \
+  '[[ $(ledger_live_workspace "$R17") == wSWARM ]]'
+# A ledger id whose panes are elsewhere (a dead or recycled id) is not trusted.
+herdr() {
+  case "$1 $2" in
+    "workspace list") printf '{"result":{"workspaces":[{"workspace_id":"wMINE"},{"workspace_id":"wSWARM"}]}}\n' ;;
+    "pane list") if [[ "${4:-}" == wSWARM ]]; then printf '{"result":{"panes":[{"pane_id":"wSWARM:p1","cwd":"/elsewhere"}]}}\n'; else printf '{"result":{"panes":[{"pane_id":"%s:p1","cwd":"%s"}]}}\n' "${4:-}" "$R17"; fi ;;
+    "agent list") printf '{"result":{"agents":[]}}\n' ;;
+    "pane close") printf 'pane-close %s\n' "$3" >> "$L17" ;;
+    "workspace close") printf 'ws-close %s\n' "$3" >> "$L17" ;;
+    *) return 1 ;;
+  esac
+}
+check "17f a ledger workspace with no pane in the repo is not trusted" '[[ -z $(ledger_live_workspace "$R17") ]]'
+ledger17 true; : > "$L17"
+HERDR_WORKSPACE_ID=wMINE swarm_down "$R17" 1 0 >/dev/null 2>&1 || true
+check "17g down never closes a ledger workspace whose panes are elsewhere" '! grep -q "ws-close wSWARM" "$L17"'
 unset -f herdr ledger17
 
 # ── summary ────────────────────────────────────────────────────────────────

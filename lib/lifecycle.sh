@@ -63,6 +63,15 @@ _ws_matches_cwd() { # WS_ID ABS_TARGET
     | jq -e --arg d "$2" '[.result.panes[]? | select(.cwd == $d)] | length > 0' >/dev/null 2>&1
 }
 
+# The workspace the seat ledger names, printed only while it still holds a
+# pane in TARGET: a dead or recycled id is never trusted. Always returns 0.
+ledger_live_workspace() { # ABS_TARGET
+  local ws
+  ws=$(jq -r '.workspace_id // empty' "$1/.herdr-swarm/seats.json" 2>/dev/null) || return 0
+  if [[ -n "$ws" ]] && _ws_matches_cwd "$ws" "$1"; then printf '%s\n' "$ws"; fi
+  return 0
+}
+
 # Resolve the workspace tied to a directory by strict cwd identity.
 # Prints the workspace id, or nothing when no workspace matches. Always
 # returns 0 (callers test output emptiness; safe under set -e sourcing).
@@ -633,14 +642,9 @@ swarm_down() { # TARGET_DIR ASSUME_YES KEEP_WS
 
   # The ledger names the swarm's workspace; the caller's cwd may belong to
   # another workspace in the same repo, so the cwd lookup is only a fallback.
-  local ws_id="" ledger_ws=""
-  [[ -f "$seats_file" ]] && ledger_ws=$(jq -r '.workspace_id // empty' "$seats_file" 2>/dev/null || true)
-  if [[ -n "$ledger_ws" ]] && herdr workspace list 2>/dev/null \
-       | jq -e --arg w "$ledger_ws" 'any(.result.workspaces[]?; .workspace_id == $w)' >/dev/null 2>&1; then
-    ws_id="$ledger_ws"
-  else
-    ws_id=$(find_workspace_by_cwd "$abs_target")
-  fi
+  local ws_id
+  ws_id=$(ledger_live_workspace "$abs_target")
+  [[ -n "$ws_id" ]] || ws_id=$(find_workspace_by_cwd "$abs_target")
   # Close a workspace only if the launcher created it; a reused one holds
   # panes the swarm never recorded (an editor, the caller's own shells).
   local ws_created=0

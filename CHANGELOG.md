@@ -17,10 +17,26 @@ pre-1.0: the public surface is not frozen.
   never blocks a ledger write; the field is simply left out.
 
 ### Fixed
+- Config values never run code (CFG-INJ-1, #241). A seat key in `swarm.config.toml` became part of a variable name
+  the launcher `eval`s, so `[seats."a;touch FILE;x"]` ran `touch`. `config_get` and `render_all_briefs` pasted the key
+  path and slug into Python source. Keys and names are now validated and the rest travel as argv. Brief rendering
+  and `standby` now stop on an invalid config instead of carrying on with defaults.
+- `down` closes only a workspace the swarm created, and targets the ledger's workspace rather than the caller's
+  (DOWN-SWEEP-1, #243). `up` run from another pane in the repo re-attaches to the swarm's own workspace.
+- The worktree sweep no longer deletes gitignored files (a `.env`, local data): a tree holding them is dirty, never
+  `[SAFE]`.
 - A stale or unresolvable `ARCH DONE` anchor that stays visible in a pane is recorded once per (ticket, sha, kind)
   once its nudge has been delivered, instead of once per supervisor pass (DRIFT-DEDUP-1); one live ledger had held
   109 rows for 2 tickets. A nudge that is lost is retried on the next pass, and each row says whether it was
   delivered. A cleaned-up tree at the same sha is still gated, and headless batches keep one row per attempt.
+
+### Changed
+- Seat keys must match `[A-Za-z_][A-Za-z0-9_]*` and seat names `[a-z][a-z0-9_-]*`; anything else is a launch-time
+  `config error`. `stampede setup` output already complies.
+- Seat ledgers written before this release have no `workspace_created`, so `down` keeps their workspace open. Close
+  it once by hand; the next `up` records the flag.
+- Merged seat worktrees holding ignored build output (`node_modules`, caches) are no longer auto-pruned by the
+  sweep. Remove them by hand.
 
 ## [0.7.0] — 2026-12-08 (self-healing startup, hermetic gates, one eligibility module, layout mirror)
 
