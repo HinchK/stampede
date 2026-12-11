@@ -45,7 +45,7 @@ for seat in pm gh docs helper; do
   grep -q 'worktree = true' < <(grep -A9 "\[seats.$seat\]" "$REPO/swarm.config.toml") \
     || fail "$seat can write the base checkout"
 done
-grep -q 'model = "gemini-3.8-flash-low"' "$REPO/swarm.config.toml" || fail 'current AGY recommendation absent'
+grep -q 'model = "gemini-4-neon-low"' "$REPO/swarm.config.toml" || fail 'current AGY recommendation absent'
 grep -q 'model = "zai-coding-plan/glm-5.3"' "$REPO/swarm.config.toml" || fail 'architect recommendation absent'
 grep -q 'ctrl+b q' <<<"$out" || fail 'detach guidance absent'
 grep -q 'arbiter .* drain' <<<"$out" || fail 'manual arbiter guidance absent'
@@ -314,7 +314,7 @@ fresh_repo "$EDIT_REPO"
   --provider architect=claude >/dev/null || fail 'provider-only edit failed'
 grep -q 'default_kind = "claude"' < <(seat_block "$EDIT_REPO/swarm.config.toml" arch_1) \
   || fail 'provider-only edit did not change the existing architect provider'
-grep -q 'model = "sonnet"' < <(seat_block "$EDIT_REPO/swarm.config.toml" arch_1) \
+grep -q 'model = "claude-sonnet-5-5"' < <(seat_block "$EDIT_REPO/swarm.config.toml" arch_1) \
   || fail 'provider-only edit kept an incompatible OpenCode model on a Claude seat'
 
 # Interactive answers reach existing seats, not only fresh ones.

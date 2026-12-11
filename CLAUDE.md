@@ -41,6 +41,9 @@ scripts/worktree-sweep.sh [dir] [--apply] [--force] [--swarm-only] [--slug <slug
 # Unattended batch (HEADLESS-6) — backlog and queued tickets in/out, no Herdr panes; reviewer loop off in batch mode
 bin/stampede headless [dir] [--max-tickets N] [--timeout M]   # dispatch→gate→enqueue per ticket, then drain queued records; dead-letter + non-zero exit on failures
 
+# Seat models (MODELS-1) — one stage per enabled seat: type, model (live list), effort; edits swarm.config.toml in place
+bin/stampede models [dir] [--seat S=KIND:MODEL:EFFORT] [--yes] [--dry-run] [--up]   # --up runs stampede up after writing
+
 # Supervisor daemon
 ./loop-bot-herd.sh status          # control flags, verdict count, channel files
 ./loop-bot-herd.sh once            # one pass: health, verdict harvest, suite gate

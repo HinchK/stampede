@@ -45,7 +45,7 @@ assert len(starts) == 7, starts
 oc_starts = [c for c in starts if c[c.index('--kind') + 1] == 'opencode']
 assert len(oc_starts) == 2, starts
 assert all('--model' not in c for c in oc_starts), starts
-assert any('--model' in c and 'sonnet' in c for c in starts), starts
+assert any('--model' in c and 'claude-sonnet-5-5' in c for c in starts), starts
 arch = next(s for s in seats if s['name'].startswith('arch-1'))
 pin = open(arch['worktree_dir'] + '/.opencode/opencode.json').read()
 assert 'zai-coding-plan/glm-5.3' in pin, pin

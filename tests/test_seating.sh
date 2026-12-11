@@ -86,7 +86,7 @@ PY
   # The contract, asserted once: every var seat_boot reads by indirection
   # is set before the cell runs (the model may legitimately be empty).
   : "${SEAT_NAME_w1:?}" "${SEAT_KIND_w1:?}" "${SEAT_KINDS_w1:?}" "${SEAT_MODEL_w1-}" "${SEAT_BRIEF_w1:?}" "${SEAT_WORKTREE_w1-}"
-  unset SEAT_WORKTREE_w1
+  unset SEAT_WORKTREE_w1 SEAT_EFFORT_w1
   SEAT_LEDGER=""
   SEAT_PANES_THIS_BOOT=""
   ANCHOR=p1
@@ -292,5 +292,21 @@ assert Path(entry['worktree_dir']).is_dir(), entry
 PY
 grep -q 'locked.*seated: arch-one' < <(git worktree list --porcelain) \
   || { echo 'J: worktree not locked as seated' >&2; git worktree list --porcelain >&2; exit 1; }
+
+echo '==> K: effort travels with the primary kind only'
+mod_env
+SEAT_KINDS_w1='agy claude'
+SEAT_MODEL_w1=gemini-4-neon-low
+# shellcheck disable=SC2034  # read by seat_boot via indirection
+SEAT_EFFORT_w1=high
+export FAKE_HERDR_REFUSE_KIND=agy
+seat_boot w1 "$ANCHOR" 0 ''
+python3 - "$FAKE_HERDR_LOG" <<'PY'
+import json, sys
+calls = [json.loads(l) for l in open(sys.argv[1])]
+starts = [c for c in calls if c[:2] == ['agent', 'start'] and c[2] == 'arch-one']
+assert starts[0][-4:] == ['--model', 'gemini-4-neon-low', '--effort', 'high'], starts[0]
+assert '--effort' not in starts[1] and '--model' not in starts[1], starts[1]
+PY
 
 printf 'test_seating: PASS\n'
