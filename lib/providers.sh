@@ -277,6 +277,7 @@ providers_write_opencode_model() { # CWD MODEL
 
 providers_start_agent() { # NAME KIND PANE MODEL [CWD]
   local name="$1" kind="$2" pane="$3" model="${4:-}" cwd="${5:-$PWD}"
+  herdr_pane_wait_ready "$pane"
   case "$kind" in
     opencode)
       if [[ -n "$model" && "$model" != auto ]]; then
@@ -285,8 +286,14 @@ providers_start_agent() { # NAME KIND PANE MODEL [CWD]
       herdr agent start "$name" --kind "$kind" --pane "$pane"
       ;;
     *)
-      if [[ -n "$model" && "$model" != auto ]]; then
-        herdr agent start "$name" --kind "$kind" --pane "$pane" -- --model "$model"
+      local args=()
+      [[ -n "$model" && "$model" != auto ]] && args=(--model "$model")
+      # Item 5: isolated claude workers get the ARCH DONE Stop hook.
+      if [[ "$kind" == claude && "$cwd" == */.herdr-swarm/worktrees/* ]]; then
+        args+=(--settings "$(stop_hook_settings)")
+      fi
+      if (( ${#args[@]} )); then
+        herdr agent start "$name" --kind "$kind" --pane "$pane" -- "${args[@]}"
       else
         herdr agent start "$name" --kind "$kind" --pane "$pane"
       fi

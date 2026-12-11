@@ -180,6 +180,25 @@ EOF
       "$SESSION_LOG" 2>/dev/null || printf 'none'
   }
 
+  # Kill the worker and WAIT for it (headless_kill only signals), then drop
+  # this ticket's gate jobs: removing the .job first means gate_reap can
+  # never turn a cancelled ticket's in-flight suite into a green + enqueue.
+  _hl_cancel_ticket() { # TID
+    local pid j n=0
+    pid=$(head -n1 "${STATE_DIR}/pids/${seat_name}.pid" 2>/dev/null || true)
+    headless_kill "$seat_name" >/dev/null 2>&1 || true
+    while [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null && (( n++ < 10 )); do sleep 1; done
+    if [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null; then kill -9 "$pid" 2>/dev/null || true; fi
+    for j in "${STATE_DIR}"/gates/*.job; do
+      [[ -f "$j" ]] || continue
+      [[ "$(jq -r '.ticket // empty' "$j" 2>/dev/null)" == "$1" ]] || continue
+      pid=$(jq -r '.pid // empty' "$j" 2>/dev/null)
+      rm -f "$j" "${j%.job}.rc"
+      if [[ -n "$pid" ]]; then pkill -P "$pid" 2>/dev/null || true; kill "$pid" 2>/dev/null || true; fi
+    done
+    return 0
+  }
+
   # HL-DL-1: scope dead-letter evaluation to THIS run. The telemetry
   # $SESSION_ID is stable per project — session-only counting made every
   # historical dead letter fail every later all-green batch on a long-lived
@@ -253,6 +272,15 @@ EOF
       case "$final" in
         green|dead_letter) concluded=1; break ;;
       esac
+      # Symphony §8.5 zombie reconciliation: the tracker is authoritative. A
+      # human who closes/parks/re-scopes the ticket mid-run cancels the worker
+      # instead of letting it burn quota toward a stale ARCH DONE.
+      local cur_st
+      cur_st=$(sed -nE 's/^status:[[:space:]]*//p' "$f" | head -n1 | tr -d '[:space:]')
+      case "$cur_st" in
+        backlog|queued|ready|in_progress) ;;   # still a go — keep working
+        *) broke="cancelled"; final="${cur_st:-no status}"; break ;;
+      esac
       if (( SECONDS >= deadline )); then broke=deadline; break; fi
       local hl_st
       hl_st=$(headless_status "$seat_name" 2>/dev/null || true)
@@ -295,6 +323,9 @@ EOF
         wst="untracked (no worker log)"
       fi
       case "$final:$broke" in
+        *:cancelled)
+          _hl_cancel_ticket "$tid"
+          reason="cancelled by tracker: ticket status changed to '${final}' mid-run (worker killed, gate jobs dropped)" ;;
         *:deadline)
           reason="batch wall clock exhausted before a verdict (last state: ${final}; worker: ${wst})" ;;
         RED:*|invalidated:*|stale:*)
@@ -312,6 +343,13 @@ EOF
         "$reason" "$SESSION_ID"
       lease_release "$tid" >/dev/null 2>&1 || true
       timed_out=1
+      # The killed worker's partial edits stay in the shared seat worktree —
+      # stop rather than brief the next ticket on top of them.
+      if [[ "$broke" == cancelled ]]; then
+        printf 'headless: batch stopped after cancel — %s may hold the cancelled worker'"'"'s uncommitted edits\n' "$wt_dir" >&2
+        headless_drain_and_release
+        break
+      fi
     fi
     # Park or clean up the worker for the next sequential dispatch — only
     # after a true conclusion (HL-RED-1): below-ceiling REDs left the

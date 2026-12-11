@@ -169,6 +169,7 @@ standby_up() { # TARGET_DIR FORCE
   pane=$(jq -r '.result.pane.pane_id // empty' <<<"$pane_json")
   [[ -n "$pane" ]] || { printf 'standby: split returned no pane id\n' >&2; return 1; }
 
+  herdr_pane_wait_ready "$pane"
   if ! herdr agent start "$STANDBY_NAME" --kind "$STANDBY_KIND" --pane "$pane" \
         -- --model "$STANDBY_MODEL" >/dev/null 2>&1; then
     printf 'standby: agent start failed (kind %s) — closing the split pane\n' "$STANDBY_KIND" >&2

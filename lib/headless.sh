@@ -57,7 +57,8 @@ headless_spawn() {
   _hl_cfg
   local worker="${1:?worker name required}" brief="${2:?brief file required}" \
         wt="${3:?worktree dir required}" kind="${4:-opencode}"
-  local pidfile="$HL_PIDS/$worker.pid" log="$HL_LOGS/$worker.log"
+  local pidfile="$HL_PIDS/$worker.pid" log="$HL_LOGS/$worker.log" hook_json
+  hook_json=$(stop_hook_settings)   # item 5: claude workers get the ARCH DONE Stop hook
 
   # Absolute paths before the wrapper runs: the brief is validated against
   # the caller's cwd but resolved by the worker inside the worktree — a
@@ -143,7 +144,7 @@ headless_spawn() {
     trap '_hl_signal HUP 1'  HUP
     rc=0
     case "$kind" in
-      claude)   "$TIMEOUT_BIN" -k "$kill_grace" "$tmo" claude -p "$prompt"    & child=$! ;;
+      claude)   "$TIMEOUT_BIN" -k "$kill_grace" "$tmo" claude -p "$prompt" --settings "$hook_json" & child=$! ;;
       opencode) "$TIMEOUT_BIN" -k "$kill_grace" "$tmo" opencode run "$prompt" & child=$! ;;
       agy)      "$TIMEOUT_BIN" -k "$kill_grace" "$tmo" agy -p "$prompt"      & child=$! ;;
     esac
