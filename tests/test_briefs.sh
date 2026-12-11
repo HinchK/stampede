@@ -190,6 +190,11 @@ STAMPEDE_CONFIG_FILE="$SCRATCH/none-proxy.config.toml" render_all_briefs "$RENDE
 grep -rq 'Local routing proxy endpoint' "$RB" 2>/dev/null \
   && bad "proxy=none: endpoint line still rendered" || ok "proxy=none: endpoint line dropped"
 
+# [11] the slug is data — a quote in it never runs as Python
+M11="$SCRATCH/pwned11"
+render_all_briefs "$RENDER_TGT" "x'+str(__import__('os').system('touch $M11'))+'" >/dev/null 2>&1 || true
+[[ ! -e "$M11" ]] && ok "a quoting slug renders as data and runs nothing" || bad "slug ran as code: $M11 exists"
+
 unset -f herdr
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]]

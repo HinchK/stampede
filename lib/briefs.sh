@@ -97,27 +97,28 @@ render_all_briefs() {
   export BRIEF_PROXY_ENDPOINT="$proxy_endpoint"
   local vars_json
   vars_json=$("$PYTHON_BIN" -c "
-import json, os
+import json, os, sys
 
+slug = sys.argv[1]
 vars_map = {
     'REPO': os.environ.get('REPO') or 'local-only',
     'TEST_CMD': os.environ.get('TEST_CMD', 'echo no-test-suite'),
     'ECOSYSTEM': os.environ.get('ECOSYSTEM', 'generic'),
     'DOCS_DIR': os.environ.get('DOCS_DIR', 'docs'),
-    'SLUG': '$slug',
+    'SLUG': slug,
     'SCRIPT_DIR': os.environ.get('SCRIPT_DIR', ''),
     'ARBITER_BIN': os.environ.get('ARBITER_BIN', ''),
-    'ARCH_NAME': os.environ.get('SEAT_NAME_arch_1') or os.environ.get('SEAT_NAME_arch', 'arch-$slug'),
-    'LOOPER_NAME': os.environ.get('SEAT_NAME_looper', 'looper-$slug'),
-    'PM_NAME': os.environ.get('SEAT_NAME_pm', 'pm-$slug'),
-    'DOCS_NAME': os.environ.get('SEAT_NAME_docs', 'agy-docs-$slug'),
-    'GH_NAME': os.environ.get('SEAT_NAME_gh', 'agy-gh-$slug'),
-    'REVIEWER_NAME': os.environ.get('SEAT_NAME_reviewer', 'reviewer-$slug'),
+    'ARCH_NAME': os.environ.get('SEAT_NAME_arch_1') or os.environ.get('SEAT_NAME_arch', 'arch-' + slug),
+    'LOOPER_NAME': os.environ.get('SEAT_NAME_looper', 'looper-' + slug),
+    'PM_NAME': os.environ.get('SEAT_NAME_pm', 'pm-' + slug),
+    'DOCS_NAME': os.environ.get('SEAT_NAME_docs', 'agy-docs-' + slug),
+    'GH_NAME': os.environ.get('SEAT_NAME_gh', 'agy-gh-' + slug),
+    'REVIEWER_NAME': os.environ.get('SEAT_NAME_reviewer', 'reviewer-' + slug),
     'TRACE_DIR': os.environ.get('SWARM_TRACE_DIR', '.herdr-swarm/traces'),
     'PROXY_ENDPOINT': os.environ.get('BRIEF_PROXY_ENDPOINT', ''),
 }
 print(json.dumps(vars_map))
-")
+" "$slug")
 
   mkdir -p "$dest_dir"
 

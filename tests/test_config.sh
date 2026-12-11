@@ -324,5 +324,22 @@ check "9d" "missing config file falls back to the source" \
 check "9e" "seat names carry the [swarm] name slug, not the repo slug (#166)" \
   'printf "[swarm]\nname = \"stampede\"\n[seats.arch_1]\nname = \"arch-1\"\ndefault_kind = \"agy\"\n" > "$TEST_DIR/s9.toml"; config_dump_env "$(config_project_slug "$TEST_DIR/s9.toml" hinchk/stampede)" "$TEST_DIR/s9.toml" | grep -q "SEAT_NAME_arch_1=arch-1-stampede"'
 
+# ── 10. config values are data, never code ─────────────────────────────────
+# The launcher evals config_dump_env's output and a seat key becomes part of
+# a variable name, so a key that is not a plain identifier must fail closed.
+M10="$TEST_DIR/pwned10"
+printf '[seats."a;touch %s;x"]\nname = "a"\n' "$M10" > "$TEST_DIR/inj-key.toml"
+check "10a" "an injecting seat key is refused and the launcher eval runs nothing" \
+  '! out=$(config_dump_env "" "$TEST_DIR/inj-key.toml" 2>/dev/null) && eval "$out"; [[ ! -e "$M10" ]] && ! config_dump_env "" "$TEST_DIR/inj-key.toml"'
+check "10b" "a hyphenated seat key is a config error, not a mid-eval crash" \
+  'printf "[seats.arch-1]\nname = \"arch-1\"\n" > "$TEST_DIR/hyph.toml"; ! out=$(config_dump_env "" "$TEST_DIR/hyph.toml" 2>&1) && [[ $out == *"config error: seats.arch-1"* ]]'
+check "10c" "a seat name outside ^[a-z][a-z0-9_-]*\$ is a config error" \
+  'printf "[seats.arch_1]\nname = \"arch 1\"\n" > "$TEST_DIR/badname.toml"; ! out=$(config_dump_env "" "$TEST_DIR/badname.toml" 2>&1) && [[ $out == *"config error: seats.arch_1.name"* ]]'
+M10D="$TEST_DIR/pwned10d"
+check "10d" "config_get never runs its key path as Python" \
+  '[[ $(config_get "seats.zz'"'"'+str(__import__(\"os\").system(\"touch $M10D\"))+'"'"'.name" fallback "$C1") == fallback ]] && [[ ! -e "$M10D" ]]'
+check "10e" "config_get still reads a normal dotted path" \
+  '[[ $(config_get "seats.alpha.name" x "$C1") == alpha ]]'
+
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 (( FAIL == 0 ))
