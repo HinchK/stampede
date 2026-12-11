@@ -316,12 +316,19 @@ mkdir -p "$TRACE_DIR_PATH"
 # a different repo. Empty resolution → create a dedicated workspace.
 WS_LABEL=$(basename "$PWD")
 WS_ID=$(find_workspace_by_cwd "$PWD")
+WS_CREATED=false
 if [[ -z "$WS_ID" ]]; then
   note "Creating dedicated workspace: ${WS_LABEL} (none bound to this directory)"
   WS_ID=$(herdr workspace create --cwd "$PWD" --label "$WS_LABEL" --no-focus 2>/dev/null \
     | jq -r '.result.workspace.workspace_id // .result.workspace_id // empty')
+  WS_CREATED=true
 else
   note "Reusing existing workspace ${WS_ID} (cwd-bound to this directory)"
+  # Re-attaching to the workspace an earlier `up` created keeps it ours to close.
+  if jq -e --arg ws "$WS_ID" '.workspace_id == $ws and .workspace_created == true' \
+       "${PWD}/.herdr-swarm/seats.json" >/dev/null 2>&1; then
+    WS_CREATED=true
+  fi
 fi
 [[ -n "$WS_ID" ]] || { warn "Failed to initialize workspace"; exit 1; }
 
@@ -638,8 +645,8 @@ good "Layout established: Herd (${HerdTab}) · Ops (${OpsTab}) · Logs (${LogTab
 # (tmp + mv).
 mkdir -p "${PWD}/.herdr-swarm"
 if [[ -n "$SEAT_LEDGER" ]]; then
-  printf '%s' "$SEAT_LEDGER" | jq -s -c --arg ws "$WS_ID" \
-    '{version: 2, workspace_id: $ws, seats: .}' \
+  printf '%s' "$SEAT_LEDGER" | jq -s -c --arg ws "$WS_ID" --argjson created "$WS_CREATED" \
+    '{version: 2, workspace_id: $ws, workspace_created: $created, seats: .}' \
     > "${PWD}/.herdr-swarm/seats.json.tmp" \
     && mv "${PWD}/.herdr-swarm/seats.json.tmp" "${PWD}/.herdr-swarm/seats.json"
   good "Seat ledger written: ${PWD}/.herdr-swarm/seats.json"

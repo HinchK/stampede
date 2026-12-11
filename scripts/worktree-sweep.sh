@@ -441,6 +441,11 @@ for ((i = 0; i < TOTAL; i++)); do
       dirty_desc="untracked files"
     fi
   fi
+  # git worktree remove deletes ignored files (.env, local data) without asking.
+  if [[ -n "$(git -C "$wt" ls-files --others --ignored --exclude-standard 2>/dev/null | head -n1)" ]]; then
+    is_dirty=1
+    dirty_desc="${dirty_desc:+$dirty_desc + }ignored files"
+  fi
 
   if [[ $is_merged -eq 1 && $is_dirty -eq 0 ]]; then
     COUNT_SAFE=$((COUNT_SAFE + 1))

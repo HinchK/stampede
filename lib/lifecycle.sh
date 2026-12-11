@@ -631,8 +631,23 @@ swarm_down() { # TARGET_DIR ASSUME_YES KEEP_WS
       | "\(.name)\t\(.worktree_dir // empty)\t\(.branch // empty)"' "$seats_file" 2>/dev/null || true)
   fi
 
-  local ws_id
-  ws_id=$(find_workspace_by_cwd "$abs_target")
+  # The ledger names the swarm's workspace; the caller's cwd may belong to
+  # another workspace in the same repo, so the cwd lookup is only a fallback.
+  local ws_id="" ledger_ws=""
+  [[ -f "$seats_file" ]] && ledger_ws=$(jq -r '.workspace_id // empty' "$seats_file" 2>/dev/null || true)
+  if [[ -n "$ledger_ws" ]] && herdr workspace list 2>/dev/null \
+       | jq -e --arg w "$ledger_ws" 'any(.result.workspaces[]?; .workspace_id == $w)' >/dev/null 2>&1; then
+    ws_id="$ledger_ws"
+  else
+    ws_id=$(find_workspace_by_cwd "$abs_target")
+  fi
+  # Close a workspace only if the launcher created it; a reused one holds
+  # panes the swarm never recorded (an editor, the caller's own shells).
+  local ws_created=0
+  if [[ -n "$ws_id" && -f "$seats_file" ]] && jq -e --arg ws "$ws_id" \
+       '.workspace_id == $ws and .workspace_created == true' "$seats_file" >/dev/null 2>&1; then
+    ws_created=1
+  fi
   if [[ -z "$ws_id" ]]; then
     if [[ -n "$isolated_seats" ]]; then
       printf '  %s• No active workspace; retiring isolated worktrees only%s\n' "$DIM" "$RESET"
@@ -676,8 +691,10 @@ swarm_down() { # TARGET_DIR ASSUME_YES KEEP_WS
   fi
   if (( keep_ws )); then
     printf '  %s• Workspace %s will be RETAINED (--keep-workspace)%s\n' "$DIM" "$ws_id" "$RESET"
-  else
+  elif (( ws_created )); then
     printf '  %s• Workspace %s will be CLOSED%s\n' "$YELLOW" "$ws_id" "$RESET"
+  else
+    printf '  %s• Workspace %s will be KEPT (not created by this swarm)%s\n' "$DIM" "$ws_id" "$RESET"
   fi
 
   # Confirmation gate (D1: never close anything unattended without --yes)
@@ -717,6 +734,8 @@ swarm_down() { # TARGET_DIR ASSUME_YES KEEP_WS
   # Close the workspace itself unless retention requested
   if (( keep_ws )); then
     printf '  %s✓ Seat panes closed. Workspace %s retained (--keep-workspace).%s\n' "$GREEN" "$ws_id" "$RESET"
+  elif (( ! ws_created )); then
+    printf '  %s✓ Seat panes closed. Workspace %s kept: this swarm did not create it.%s\n' "$GREEN" "$ws_id" "$RESET"
   else
     printf '  %s• Disposing workspace %s...%s\n' "$DIM" "$ws_id" "$RESET"
     herdr workspace close "$ws_id" >/dev/null 2>&1 || true

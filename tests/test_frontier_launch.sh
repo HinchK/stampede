@@ -32,6 +32,7 @@ import json, sys
 ledger = json.load(open(sys.argv[1]))
 calls = [json.loads(line) for line in open(sys.argv[2])]
 seats = ledger['seats']
+assert ledger.get('workspace_created') is True, ledger
 # LOOPER-1 D1: the looper is a real agent seat (bounded mode no longer
 # seats a shell log-tail), rooted in the target repo (not isolated).
 assert len([s for s in seats if not s.get('agentless')]) == 7, seats
@@ -61,6 +62,8 @@ first_panes=$(python3 -c 'import json,sys; print(len(json.load(open(sys.argv[1])
 "$TMP/yeehaw.sh" start --seat-only > "$TMP/second.log" 2>&1 || { tail -40 "$TMP/second.log"; exit 1; }
 second_panes=$(python3 -c 'import json,sys; print(len(json.load(open(sys.argv[1]))["panes"]))' "$FAKE_HERDR_STATE")
 [[ "$first_panes" == "$second_panes" ]] || { echo 'reattach duplicated Herdr panes' >&2; exit 1; }
+python3 -c 'import json,sys; assert json.load(open(sys.argv[1])).get("workspace_created") is True' "$TARGET/.herdr-swarm/seats.json" \
+  || { echo 'reattach lost workspace_created' >&2; exit 1; }
 watch_calls=$(python3 -c 'import json,sys; print(sum(1 for line in open(sys.argv[1]) if "loop-bot-herd.sh" in " ".join(json.loads(line)) and json.loads(line)[:2] == ["pane", "run"]))' "$FAKE_HERDR_LOG")
 [[ "$watch_calls" -ge 2 ]] || { echo 'dead supervisor was not restarted on reattach' >&2; exit 1; }
 printf '%s\n' "$$" > "$TARGET/.herdr-swarm/supervisor.pid"
