@@ -116,3 +116,15 @@ that is a research dispatch. Handle it as follows:
    the research recommends is a new ticket for {{LOOPER_NAME}} to charter and
    dispatch — never self-dispatched, never begun inside the research dispatch
    (the Single-Ticket Scope Guardrail applies unchanged to research mode).
+
+---
+
+## Done-Criteria, Verification & Context-Budget Cap
+
+1. **3-Line Task Preamble**: Before starting any non-trivial task or issuing a handoff, state:
+   - **Intended Outcome**: What deliverable or state change is expected.
+   - **Explicit Done-Criteria**: Concrete, testable conditions that define completion.
+   - **Verification Step**: Exact command, test, or check to run before claiming done.
+2. **Seat Lifetime & Compaction Cap**:
+   - Do **not** run a single seat indefinitely across 30+ hours or repeated compactions.
+   - Once this session reaches **2 compactions** or **~300k context tokens**, write a `STATE.md` checkpoint (Decisions Made, Open Items, Next Immediate Action) and request seat rotation / a fresh session.

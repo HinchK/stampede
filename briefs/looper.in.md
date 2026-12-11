@@ -90,6 +90,8 @@ The AGY quota gate (§5) binds every dispatch to an AGY seat — research and sw
 
 ### Wait hygiene (ADR 0017)
 
+- **Never poll with `schedule` + `manage_task` loops** when running in Antigravity CLI: use blocking `herdr pane wait-output` or event-driven wakeups (`TimerCondition`), and cap any recurring status check at 3 idle triggers before stopping.
+
 - For anchor waits — worker `ARCH DONE #…`, reviewer `REVIEW VERDICT #<ticket> <sha> <PASS|BLOCK>`, `RESEARCH DONE`, `DOCS DONE` — prefer **one** `herdr pane wait-output <pane> --regex <anchor> --timeout <ms>` over `herdr agent wait`/`get` timeout-and-recheck loops: it blocks, searches existing output first, and returns the matched line.
 - On a confusing pane state (unexpected `focused`, stale scrollback, `unknown` lifecycle), run `herdr agent explain <seat> --verbose` — it prints which detection rule fired — before your third re-read of the pane.
 
@@ -110,3 +112,15 @@ The AGY quota gate (§5) binds every dispatch to an AGY seat — research and sw
   - **Exit 0 → dispatch normally.** Exit 0 also covers `unknown` and `error:*` probe results — absence of a measured signal is NOT evidence of exhaustion; never block a dispatch on missing data.
   - **Exit 1 (exhausted) → do NOT send the prompt.** Report the deferral plainly to the human driver — which ticket and which seat is deferred, and the gate's raw output (e.g. `ok:5193s`) — then move on; the deferral is point-in-time, so re-check the gate before the next dispatch attempt to that seat.
   - **Scope**: AGY seats only. Dispatches to `{{ARCH_NAME}}` (OpenCode) and `{{PM_NAME}}` (Claude) are NOT gated — do not run the gate for them.
+
+---
+
+## Done-Criteria, Verification & Context-Budget Cap
+
+1. **3-Line Task Preamble**: Before starting any non-trivial task or issuing a handoff, state:
+   - **Intended Outcome**: What deliverable or state change is expected.
+   - **Explicit Done-Criteria**: Concrete, testable conditions that define completion.
+   - **Verification Step**: Exact command, test, or check to run before claiming done.
+2. **Seat Lifetime & Compaction Cap**:
+   - Do **not** run a single seat indefinitely across 30+ hours or repeated compactions.
+   - Once this session reaches **2 compactions** or **~300k context tokens**, write a `STATE.md` checkpoint (Decisions Made, Open Items, Next Immediate Action) and request seat rotation / a fresh session.
