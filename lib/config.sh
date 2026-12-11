@@ -47,7 +47,7 @@ config_get() {
 
   local val
   val=$(_py_read "$toml_path" "
-keys = '$key_path'.split('.')
+keys = sys.argv[2].split('.')
 cur = cfg
 for k in keys:
     if isinstance(cur, dict) and k in cur:
@@ -60,7 +60,7 @@ if cur is not None:
         print('true' if cur else 'false')
     else:
         print(cur)
-")
+" "$key_path")
   if [[ -n "$val" ]]; then
     printf '%s\n' "$val"
   else
@@ -117,7 +117,7 @@ config_dump_env() {
   [[ -n "$slug" ]] && slug=$(slugify "$slug")
 
   "$PYTHON_BIN" - "$slug" "$toml_path" <<'PYCODE'
-import sys, tomllib, shlex, os
+import sys, tomllib, shlex, os, re
 
 slug = sys.argv[1]
 toml_path = sys.argv[2]
@@ -221,6 +221,13 @@ emit('GEOM_MIN_COLS', geom.get('min_cols', 80))
 emit('GEOM_MIN_ROWS', geom.get('min_rows', 20))
 
 enabled_seats = [k for k, v in seats.items() if v.get('enabled', True)]
+# The launcher evals this output and each key becomes part of a variable name.
+for k in enabled_seats:
+    if not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*', k):
+        sys.exit(f"config error: seats.{k}: the seat key must match [A-Za-z_][A-Za-z0-9_]*")
+    nm = seats[k].get('name', k)
+    if not isinstance(nm, str) or not re.fullmatch(r'[a-z][a-z0-9_-]*', nm):
+        sys.exit(f"config error: seats.{k}.name must match [a-z][a-z0-9_-]*")
 emit('SEAT_KEYS', ' '.join(enabled_seats))
 
 for k in enabled_seats:
