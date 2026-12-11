@@ -48,8 +48,8 @@ bin/stampede headless [dir] [--max-tickets N] [--timeout M]   # dispatch→gate�
 ./loop-bot-herd.sh gate-on|gate-off|pause|resume|drain-on|drain-off
 ```
 
-The raw lint/compile invocations behind `make lint` and the per-module `lib/*.sh` CLI surface are in the
-`stampede-command-reference` skill.
+The raw lint/compile invocations behind `make lint` and the per-module `lib/*.sh` CLI surface are in
+[`docs/command-reference.md`](docs/command-reference.md).
 
 No suite has a per-test filter. To exercise one function, source the lib in a scratch repo yourself (that is what the
 suites do) rather than narrowing the file.
@@ -105,7 +105,7 @@ overlap. A lease in `.herdr-swarm/leases.json` is held until the ticket **integr
 releasing at green would let the next worker branch from a base missing that work.
 
 **Libraries land before their callers.** A library can ship and be unit-tested before anything calls it
-(`lib/partition.sh` is called from `loop-bot-herd.sh` and `lib/cli/stampede-headless.sh`; `lib/arbiter.sh` from `loop-bot-herd.sh`). Before assuming a behaviour is live, grep for a caller in
+(`lib/partition.sh` is called from `loop-bot-herd.sh` and `lib/cli/stampede-headless.sh`; `lib/arbiter.sh` from `loop-bot-herd.sh` and `herdr-loop-swarm.sh`). Before assuming a behaviour is live, grep for a caller in
 `herdr-loop-swarm.sh` / `loop-bot-herd.sh` — a passing suite does not mean the herd uses it.
 
 **Briefs travel as file paths.** `briefs/*.in.md` are templates rendered with project variables into
@@ -138,10 +138,3 @@ it documents every module's purpose, consumers, contract, and public functions.
   push or merge to a base branch without explicit human approval.
 - Changes land as conventional commits whose **subject line** carries the ticket, e.g. `feat: … (#P2-1)` — a fix
   with no ticket names the issue or ADR it came from instead.
-
-## Foreign agent configs
-
-An OpenAI Codex config (`~/.codex/config.toml`) and a Gemini CLI config (`~/.gemini/settings.json`) exist on this
-machine. To pull their MCP servers, slash commands, subagents or instructions into Claude Code, reply `/import` to scan
-and list what's importable, then `/import --yes=<digest>` with the digest that scan prints. If `/import` isn't available
-on this surface, run `claude import` from a terminal.
