@@ -179,12 +179,14 @@ seat_boot() { # SEAT_KEY TAB_ANCHOR SEAT_IDX [PREV_PANE]
   local kind_var="SEAT_KIND_${seat_key}"
   local kinds_var="SEAT_KINDS_${seat_key}"
   local model_var="SEAT_MODEL_${seat_key}"
+  local effort_var="SEAT_EFFORT_${seat_key}"
   local brief_var="SEAT_BRIEF_${seat_key}"
   local wt_var="SEAT_WORKTREE_${seat_key}"
   local seat_name="${!name_var}"
   local seat_kind="${!kind_var}"
   local seat_kinds="${!kinds_var:-$seat_kind}"
   local seat_model="${!model_var}"
+  local seat_effort="${!effort_var:-}"
   local seat_brief="${!brief_var}"
   local seat_isolated="${!wt_var:-0}"
   local resolved_kind="$seat_kind"
@@ -201,7 +203,7 @@ seat_boot() { # SEAT_KEY TAB_ANCHOR SEAT_IDX [PREV_PANE]
   local seat_cwd="$PWD" wt_branch="" seat_pane="" needs_launch=0
   local prov_out seat_provisioned prov_attempt
   local chain_kinds primary_kind launched_kind fallback_reason start_log
-  local health_asks start_attempt try_kind try_model
+  local health_asks start_attempt try_kind try_model try_effort
 
   # Worktree isolation (ADR 0006): provision BEFORE split_pane — a pane's
   # cwd is fixed at split time, so the worktree must exist first.
@@ -321,11 +323,15 @@ seat_boot() { # SEAT_KEY TAB_ANCHOR SEAT_IDX [PREV_PANE]
     while :; do
       for try_kind in $chain_kinds; do
         try_model="$seat_model"
-        [[ "$try_kind" != "$primary_kind" ]] && try_model=""
+        try_effort="$seat_effort"
+        if [[ "$try_kind" != "$primary_kind" ]]; then
+          try_model=""
+          try_effort=""
+        fi
         step "Starting agent '${seat_name}' (${try_kind})..."
         [[ -n "$start_log" ]] && rm -f "$start_log"
         start_log=$(mktemp)
-        if providers_start_agent "$seat_name" "$try_kind" "$seat_pane" "$try_model" "$seat_cwd" >"$start_log" 2>&1 \
+        if providers_start_agent "$seat_name" "$try_kind" "$seat_pane" "$try_model" "$seat_cwd" "$try_effort" >"$start_log" 2>&1 \
            && herdr agent get "$seat_name" >/dev/null 2>&1; then
           rm -f "$start_log"
           start_log=""

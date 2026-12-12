@@ -64,7 +64,7 @@ with or without `--pr`, or the time-boxed grant that `lib/cli/stampede-autopilot
 `lib/attention.py` decides what the looper looks at next and throttles alerts;
 `lib/telemetry.py` records the whole story as local JSONL (zero network).
 
-## Coverage table (37 files)
+## Coverage table (40 files)
 
 | `arbiter.sh` | core | CAS merge queue: gate, integrate, promote |
 | `attention.py` | exec | looper attention policy: blockers, throttle, next ticket |
@@ -75,6 +75,7 @@ with or without `--pr`, or the time-boxed grant that `lib/cli/stampede-autopilot
 | `cli/stampede-doctor.sh` | cli | `stampede doctor` — diagnostics with remedies |
 | `cli/stampede-headless.sh` | cli | `stampede headless` — unattended batch runner |
 | `cli/stampede-init.sh` | cli | `stampede init` — generate swarm.config.toml |
+| `cli/stampede-models.sh` | cli | `stampede models` — per-seat kind/model/effort wizard |
 | `cli/stampede-mirror.sh` | cli | `stampede mirror` — copy a herdr workspace layout into Herdr.app |
 | `cli/stampede-quota.sh` | cli | `stampede quota` — provider headroom readout |
 | `cli/stampede-setup.sh` | cli | `stampede setup` — guided config wizard |
@@ -97,11 +98,13 @@ with or without `--pr`, or the time-boxed grant that `lib/cli/stampede-autopilot
 | `pyenv.sh` | core | resolve a tomllib-capable python3 |
 | `quota.sh` | exec | quota probing and the dispatch gate |
 | `roles.py` | core | canonical seat-role mapping (current + legacy) |
+| `seat_models.py` | exec | read and edit seat kind/model/effort in `swarm.config.toml`, in place |
 | `seating.sh` | core | the seat boot: one registration query decides provision, recycle or carry forward |
 | `setup.py` | exec | interactive guided config authoring |
 | `standby.sh` | core | standby orchestrator for quota failover |
 | `telemetry.py` | exec | local JSONL event log + ANSI live stream |
 | `tickets.py` | exec | one Ticket Eligibility module: record, eligible, claims |
+| `wizard.sh` | core | vendored wizard UX library: stages, progress, prompts, confirm |
 | `worktree.sh` | core | worktree provision/lock/prune/reconcile, and the shared salvage core |
 
 ## Core orchestration & integration
@@ -339,7 +342,7 @@ Provider abstraction: agent kinds (`claude`, `opencode`, `agy`, `pi`) mapped to 
 health probes, fallback chains, model pinning, and the actual agent-start invocations.
 Touch it when a provider CLI changes or a kind is added.
 
-- **Consumers:** `herdr-loop-swarm.sh`, `lib/cli/stampede-doctor.sh`,
+- **Consumers:** `herdr-loop-swarm.sh`, `lib/config.sh`, `lib/cli/stampede-doctor.sh`, `lib/cli/stampede-models.sh`,
   `lib/cli/stampede-init.sh`, `lib/cli/stampede-quota.sh`, `lib/cli/stampede-status.sh`.
   Tests: `test_providers.sh`, `test_cli_status.sh`, `test_setup.sh`.
 - **Contract:** **sourced only** (no CLI dispatch — the doctor/init/quota CLIs are the entry points).
@@ -348,7 +351,13 @@ Touch it when a provider CLI changes or a kind is added.
   - `providers_kind_probe` — is a kind installed and healthy.
   - `providers_resolve_chain` / `providers_healthy_chain` — ordered fallback chains.
   - `providers_check_opencode_models` / `providers_opencode_model_matches` / `providers_opencode_tracked` / `providers_write_opencode_model` — opencode model listing and pinning. `providers_write_opencode_model_file` sets `model` in one config file. `providers_pin_untracked_model` writes that file and calls `providers_exclude_runtime`, which hides the path in `info/exclude`. A tracked `opencode.jsonc` whose model differs is left untouched and the pin is refused. A tracked `opencode.json` whose model differs is left untouched and the pin is written to an untracked `opencode.jsonc`.
-  - `providers_start_agent` — launch one agent in its pane.
+  - `providers_start_agent NAME KIND PANE MODEL [CWD] [EFFORT]` — launch one agent in its pane; a
+    non-empty EFFORT is forwarded as the kind's effort flag.
+  - `providers_effort_table` / `providers_effort_flag` / `providers_effort_levels` — which kinds take an
+    effort flag (claude and agy `--effort`, pi `--thinking`) and its levels; opencode has none.
+    `lib/config.sh` validates seat `effort` against this table.
+  - `providers_list_models` — live model ids from `agy models`, `opencode models` or `pi --list-models`;
+    for claude, the current model family.
   - `providers_seats_from_config` — seat roster with kinds, for planners.
 
 ### `lib/setup.py`
@@ -366,6 +375,28 @@ onboarding flow or config authoring changes.
 - **Public functions:** `ask`, `parse_assignments`, `probe`, `listed_models`,
   `append_table`, `cost_tier`, `best_listed_model`, `render_config`, `stage`, `main` —
   the wizard's prompt/parse/probe/render pipeline.
+
+### `lib/seat_models.py`
+
+Line-based reader and editor for a seat's kind, model and effort. It changes only the lines it must, so
+comments, ordering and other seats stay byte-identical, and an edit that changes nothing writes the same bytes.
+
+- **Consumers:** `lib/cli/stampede-models.sh`. Tests: `test_models_wizard.sh`.
+- **Contract:** executed — `show TOML` (one `key|name|kinds|model|effort|role` line per enabled seat),
+  `tiers MODEL…` (one cost tier per line, from `setup.cost_tier`), `edit TOML OUT SPEC…` where each SPEC is
+  `key<TAB>kind<TAB>model<TAB>effort`. A kind change reorders `kinds` (and `default_kind`) so the choice is
+  first; a model change rewrites `cost_tier`; an empty effort removes the key.
+- **Public functions:** `show`, `edit`, `put`, `drop`, `chain`, `main`.
+
+### `lib/wizard.sh`
+
+The library section of the `mattpocock-skills:wizard` `template.sh`, vendored verbatim (everything above its
+STAGES marker). Do not hand-edit it; stages live in the sourcing command.
+
+- **Consumers:** `lib/cli/stampede-models.sh`.
+- **Contract:** **sourced only**. The caller sets `TOTAL_STAGES` before its first `stage`.
+- **Public functions:** `stage`, `say`, `step`, `note`, `warn`, `pause`, `confirm`, `ask`, `ask_secret`,
+  `finish`, `banner`, `open_url`, `write_env`, `set_secret`, `set_var`.
 
 ### `lib/roles.py`
 
@@ -623,7 +654,7 @@ sync rules change.
 
 ## CLI command modules (`lib/cli/`)
 
-All twelve are convention-dispatched by `bin/stampede`: the file sources, the function
+All thirteen are convention-dispatched by `bin/stampede`: the file sources, the function
 `stampede_cmd_<command>` (dashes folded to underscores) runs with the remaining
 arguments. Each wrapper is deliberately thin — policy lives in the module beneath it.
 
@@ -663,6 +694,15 @@ arguments. Each wrapper is deliberately thin — policy lives in the module bene
 - **Purpose:** generate a valid project-local `swarm.config.toml` from detected runtimes
   and presets.
 - **Public function:** `stampede_cmd_init`.
+
+### `lib/cli/stampede-models.sh`
+- **Command:** `stampede models [dir] [--seat SEAT=KIND:MODEL:EFFORT]… [--yes] [--dry-run] [--up]`
+- **Purpose:** one stage per enabled seat — type (installed kinds the seat allows), model (listed live, with
+  cost tier; any typed id is taken) and effort (only for kinds with a flag) — then a review table and diff.
+  The proposed file must pass `config_dump_env` and `providers_check_opencode_models` before it replaces
+  `<dir>/swarm.config.toml`. Enter keeps every current value. `--up` (or yes at the last prompt) runs
+  `stampede up` next. `--seat`/`--yes` skip the stages.
+- **Public function:** `stampede_cmd_models`.
 
 ### `lib/cli/stampede-mirror.sh`
 - **Command:** `stampede mirror <herdr-workspace-id> [--dry-run]`

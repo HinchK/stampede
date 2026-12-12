@@ -43,6 +43,44 @@ providers_list_kinds() {
   printf 'claude\nopencode\nagy\npi\n'
 }
 
+# Rows are read off each CLI's --help. opencode is absent: its TUI has no
+# effort flag, and a forwarded unknown flag kills the seat.
+providers_effort_table() {
+  printf '%s\n' \
+    'claude --effort low medium high xhigh max' \
+    'agy --effort none low medium high xhigh max' \
+    'pi --thinking off minimal low medium high xhigh max'
+}
+
+providers_effort_flag() {
+  providers_effort_table | awk -v k="$1" '$1 == k { print $2; f = 1 } END { exit !f }'
+}
+
+providers_effort_levels() {
+  providers_effort_table | awk -v k="$1" '$1 == k { $1 = ""; $2 = ""; sub(/^ +/, ""); print; f = 1 } END { exit !f }'
+}
+
+# claude has no list verb, so its current family is the one shipped list.
+providers_list_models() {
+  local kind="$1" bin
+  if [[ "$kind" == claude ]]; then
+    printf '%s\n' claude-fable-5-2 claude-opus-5-5 claude-sonnet-5-5 claude-haiku-5-5
+    return 0
+  fi
+  bin=$(providers_kind_binary "$kind") || return 0
+  command -v "$bin" >/dev/null 2>&1 || return 0
+  local -a cmd=("$bin" models)
+  [[ "$kind" == pi ]] && cmd=("$bin" --list-models)
+  if [[ -n "${TIMEOUT_BIN:-}" ]] && command -v "$TIMEOUT_BIN" >/dev/null 2>&1; then
+    cmd=("$TIMEOUT_BIN" 15 "${cmd[@]}")
+  fi
+  if [[ "$kind" == pi ]]; then
+    "${cmd[@]}" 2>/dev/null | awk 'NR > 1 && NF >= 2 { print $1 "/" $2 }' || true
+  else
+    "${cmd[@]}" 2>/dev/null | awk -F'\t' 'NF > 1 { print $1; next } $0 !~ /[[:space:]]/ && NF { print }' || true
+  fi
+}
+
 # ── Probing ────────────────────────────────────────────────────────────────
 # providers_kind_probe <kind>
 #   → "ok <resolved-binary> <version-first-line>"   provider usable
@@ -275,8 +313,8 @@ providers_write_opencode_model() { # CWD MODEL
   providers_pin_untracked_model "$dir" "$json_rel" "$model"
 }
 
-providers_start_agent() { # NAME KIND PANE MODEL [CWD]
-  local name="$1" kind="$2" pane="$3" model="${4:-}" cwd="${5:-$PWD}"
+providers_start_agent() { # NAME KIND PANE MODEL [CWD] [EFFORT]
+  local name="$1" kind="$2" pane="$3" model="${4:-}" cwd="${5:-$PWD}" effort="${6:-}" effort_flag=""
   herdr_pane_wait_ready "$pane"
   case "$kind" in
     opencode)
@@ -288,6 +326,9 @@ providers_start_agent() { # NAME KIND PANE MODEL [CWD]
     *)
       local args=()
       [[ -n "$model" && "$model" != auto ]] && args=(--model "$model")
+      if [[ -n "$effort" ]] && effort_flag=$(providers_effort_flag "$kind"); then
+        args+=("$effort_flag" "$effort")
+      fi
       # Item 5: isolated claude workers get the ARCH DONE Stop hook.
       if [[ "$kind" == claude && "$cwd" == */.herdr-swarm/worktrees/* ]]; then
         args+=(--settings "$(stop_hook_settings)")

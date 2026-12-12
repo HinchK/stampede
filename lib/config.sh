@@ -11,6 +11,8 @@ set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 # shellcheck disable=SC1091  # tomllib-capable interpreter (DOG-1)
 source "$(dirname "${BASH_SOURCE[0]}")/pyenv.sh"
+# shellcheck disable=SC1091  # effort table
+source "$(dirname "${BASH_SOURCE[0]}")/providers.sh"
 resolve_python
 
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -52,6 +54,8 @@ cur = cfg
 for k in keys:
     if isinstance(cur, dict) and k in cur:
         cur = cur[k]
+    elif isinstance(cur, list) and k.isdigit() and int(k) < len(cur):
+        cur = cur[int(k)]
     else:
         cur = None
         break
@@ -116,11 +120,12 @@ config_dump_env() {
   fi
   [[ -n "$slug" ]] && slug=$(slugify "$slug")
 
-  "$PYTHON_BIN" - "$slug" "$toml_path" <<'PYCODE'
+  "$PYTHON_BIN" - "$slug" "$toml_path" "$(providers_effort_table)" <<'PYCODE'
 import sys, tomllib, shlex, os, re
 
 slug = sys.argv[1]
 toml_path = sys.argv[2]
+effort_levels = {row.split()[0]: row.split()[2:] for row in sys.argv[3].splitlines() if row.strip()}
 
 with open(toml_path, 'rb') as f:
     cfg = tomllib.load(f)
@@ -253,6 +258,14 @@ for k in enabled_seats:
     emit(f'SEAT_KIND_{k}', chain[0])
     emit(f'SEAT_KINDS_{k}', ' '.join(chain))
     emit(f'SEAT_MODEL_{k}', s.get('model', 'auto'))
+    effort = s.get('effort', '')
+    if effort != '':
+        levels = effort_levels.get(chain[0])
+        if levels is None:
+            sys.exit(f"config error: seats.{k}.effort: provider kind {chain[0]} takes no effort flag — drop effort")
+        if effort not in levels:
+            sys.exit(f"config error: seats.{k}.effort must be one of {', '.join(levels)} for {chain[0]} (got {effort!r})")
+    emit(f'SEAT_EFFORT_{k}', effort)
     emit(f'SEAT_BRIEF_{k}', s.get('brief', ''))
     emit(f'SEAT_TAB_{k}', s.get('tab', 'herd'))
     emit(f'SEAT_POS_{k}', s.get('position', ''))
@@ -280,15 +293,17 @@ config_plan_preview() {
   # shellcheck disable=SC2016  # %s is a printf conversion, not a variable
   printf '**Project Slug:** `%s`\n\n' "$slug"
 
-  printf '| Seat Key | Runtime Agent Name | Engine Kind | Model | Tab | Brief File | Worktree | Role |\n'
-  printf '|---|---|---|---|---|---|---|---|\n'
+  printf '| Seat Key | Runtime Agent Name | Engine Kind | Model | Effort | Tab | Brief File | Worktree | Role |\n'
+  printf '|---|---|---|---|---|---|---|---|---|\n'
 
   for seat in $(config_get_seats "$toml_path"); do
-    local base_name full_name kind model tab brief role wt wt_disp
+    local base_name full_name kind model effort tab brief role wt wt_disp
     base_name=$(config_get_seat_prop "$seat" "name" "$seat" "$toml_path")
     full_name="${base_name}-${slug}"
-    kind=$(config_get_seat_prop "$seat" "default_kind" "agy" "$toml_path")
+    kind=$(config_get_seat_prop "$seat" "kinds.0" "" "$toml_path")
+    [[ -n "$kind" ]] || kind=$(config_get_seat_prop "$seat" "default_kind" "agy" "$toml_path")
     model=$(config_get_seat_prop "$seat" "model" "auto" "$toml_path")
+    effort=$(config_get_seat_prop "$seat" "effort" "default" "$toml_path")
     tab=$(config_get_seat_prop "$seat" "tab" "herd" "$toml_path")
     brief=$(config_get_seat_prop "$seat" "brief" "" "$toml_path")
     role=$(config_get_seat_prop "$seat" "role" "" "$toml_path")
@@ -300,8 +315,8 @@ config_plan_preview() {
     esac
 
     # shellcheck disable=SC2016  # %s conversions, not variables
-    printf '| `%s` | `%s` | %s | `%s` | %s | `%s` | %s | %s |\n' \
-      "$seat" "$full_name" "$kind" "$model" "$tab" "$brief" "$wt_disp" "$role"
+    printf '| `%s` | `%s` | %s | `%s` | %s | %s | `%s` | %s | %s |\n' \
+      "$seat" "$full_name" "$kind" "$model" "$effort" "$tab" "$brief" "$wt_disp" "$role"
   done
 
   printf '\n**Ops Services:**\n'

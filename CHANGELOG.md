@@ -11,10 +11,13 @@ pre-1.0: the public surface is not frozen.
 ## [Unreleased]
 
 ### Added
-- Verdict rows and `integration.jsonl` rows carry the project's telemetry `session_id`, and each
-  `loop-bot-herd.sh dispatch` logs a `dispatch.prompt` event with its measured size in bytes (SESSION-1), so the
-  traces, verdicts and queue written under one state directory can be joined on one key. A failed session-id mint
-  never blocks a ledger write; the field is simply left out.
+- `stampede models` (MODELS-1): a wizard with one stage per enabled seat to choose its type (kind), model (listed
+  live from `agy models`, `opencode models` or `pi --list-models`; the current Claude family for claude) and
+  effort, then review a table and diff and write `swarm.config.toml` in place, keeping comments. `--seat
+  SEAT=KIND:MODEL:EFFORT`, `--yes`, `--dry-run` and `--up` cover scripted use and go straight on to `stampede up`.
+- Seat `effort` key: bound as `SEAT_EFFORT_<key>`, validated against the primary kind at parse time, and passed
+  to the primary kind only as `--effort` (claude, agy) or `--thinking` (pi). opencode has no effort flag, so
+  effort on an opencode-primary seat is a config error.
 
 ### Fixed
 - Config values never run code (CFG-INJ-1, #241). A seat key in `swarm.config.toml` became part of a variable name
@@ -31,6 +34,15 @@ pre-1.0: the public surface is not frozen.
   delivered. A cleaned-up tree at the same sha is still gated, and headless batches keep one row per attempt.
 
 ### Changed
+- Stale model defaults replaced: `gemini-3.8-*` and `gemini-2.5-flash` become `gemini-4-neon-*`, and
+  `claude-5-5-sonnet` and the `sonnet`/`haiku` aliases in `stampede setup` become `claude-sonnet-5-5` and
+  `claude-haiku-5-5`. `cost_tier` reads `-low`/`-medium`/`-high` suffixes. The plan table shows `kinds[0]` as the
+  engine kind (it showed `agy` for seats with a `kinds` list).
+
+- Verdict rows and `integration.jsonl` rows carry the project's telemetry `session_id`, and each
+  `loop-bot-herd.sh dispatch` logs a `dispatch.prompt` event with its measured size in bytes (SESSION-1), so the
+  traces, verdicts and queue written under one state directory can be joined on one key. A failed session-id mint
+  never blocks a ledger write; the field is simply left out.
 - Seat keys must match `[A-Za-z_][A-Za-z0-9_]*` and seat names `[a-z][a-z0-9_-]*`; anything else is a launch-time
   `config error`. `stampede setup` output already complies.
 - Seat ledgers written before this release have no `workspace_created`, so `down` keeps their workspace open. Close

@@ -16,12 +16,12 @@ from roles import seat_role, seat_roles
 
 
 ROLES = (
-    ("looper", "agy", "gemini-3.8-flash-low", "low", "briefs/looper.md", "herd"),
-    ("pm", "claude", "sonnet", "medium", "briefs/pm-frontier.md", "herd"),
-    ("gh", "agy", "gemini-3.8-flash-low", "low", "briefs/gh-frontier.md", "ops"),
-    ("docs", "agy", "gemini-3.8-flash-low", "low", "briefs/docs-frontier.md", "ops"),
+    ("looper", "agy", "gemini-4-neon-low", "low", "briefs/looper.md", "herd"),
+    ("pm", "claude", "claude-sonnet-5-5", "medium", "briefs/pm-frontier.md", "herd"),
+    ("gh", "agy", "gemini-4-neon-low", "low", "briefs/gh-frontier.md", "ops"),
+    ("docs", "agy", "gemini-4-neon-low", "low", "briefs/docs-frontier.md", "ops"),
     ("architect", "opencode", "zai-coding-plan/glm-5.3", "medium", "briefs/arch-frontier.md", "herd"),
-    ("helper", "agy", "gemini-3.8-flash-low", "low", "briefs/helper.md", "ops"),
+    ("helper", "agy", "gemini-4-neon-low", "low", "briefs/helper.md", "ops"),
 )
 KINDS = ("agy", "claude", "opencode")
 ROLE_NAMES = {row[0] for row in ROLES}
@@ -58,7 +58,7 @@ def probe(kind):
 
 def listed_models(kind, binary):
     if kind == "claude":
-        return None  # Claude's sonnet/opus/haiku aliases are CLI supported.
+        return None  # claude has no list verb.
     try:
         output = subprocess.run([binary, "models"], capture_output=True, text=True,
                                 timeout=15, check=False)
@@ -95,11 +95,13 @@ def append_table(lines, path, values):
 
 def cost_tier(model):
     model = model.lower()
-    if "opus" in model:
+    if "opus" in model or "fable" in model:
         return "high"
-    if "flash-low" in model or "haiku" in model or "glm-5.3-flash" in model:
+    if model.endswith("-low") or "haiku" in model or "glm-5.3-flash" in model:
         return "low"
-    if "sonnet" in model or "glm" in model or "flash" in model:
+    if model.endswith(("-high", "-xhigh")):
+        return "high"
+    if "sonnet" in model or "glm" in model or "flash" in model or model.endswith("-medium"):
         return "medium"
     return "unknown"
 
@@ -108,7 +110,7 @@ def best_listed_model(kind, role, available, recommended):
     if not available or recommended in available:
         return recommended
     if kind == "agy":
-        suffix = "flash-medium" if role == "architect" else "flash-low"
+        suffix = "-medium" if role == "architect" else "-low"
         candidates = [model for model in available if model.startswith("gemini-") and model.endswith(suffix)]
     elif kind == "opencode":
         suffix = "glm-5.3-flash" if role == "helper" else "glm-5.3"
@@ -379,10 +381,10 @@ def main():
         if kind not in KINDS or not detected.get(kind):
             parser.error(f"{role}: harness {kind} is unavailable; choose an installed harness")
         default_model = recommended_model if kind == recommended_kind else (
-            "haiku" if kind == "claude" and role == "helper" else
-            "sonnet" if kind == "claude" else
-            "gemini-3.8-flash-medium" if kind == "agy" and role == "architect" else
-            "gemini-3.8-flash-low" if kind == "agy" else
+            "claude-haiku-5-5" if kind == "claude" and role == "helper" else
+            "claude-sonnet-5-5" if kind == "claude" else
+            "gemini-4-neon-medium" if kind == "agy" and role == "architect" else
+            "gemini-4-neon-low" if kind == "agy" else
             "zai-coding-plan/glm-5.3-flash" if role == "helper" else "zai-coding-plan/glm-5.3")
         # Same provider: offer the pin already on the seat. A catalog substitute
         # is a hint for new seats, not a change the operator confirmed.

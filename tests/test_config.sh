@@ -341,5 +341,19 @@ check "10d" "config_get never runs its key path as Python" \
 check "10e" "config_get still reads a normal dotted path" \
   '[[ $(config_get "seats.alpha.name" x "$C1") == alpha ]]'
 
+# ── 11. seat effort binds per primary kind ──────────────────────────────────
+E11="$TEST_DIR/effort.toml"
+printf '[seats.a]\nname = "a"\ndefault_kind = "claude"\neffort = "high"\n[seats.b]\nname = "b"\ndefault_kind = "agy"\n' > "$E11"
+check "11a" "a set effort binds SEAT_EFFORT_<key>" \
+  'config_dump_env "" "$E11" | grep -qx "export SEAT_EFFORT_a=high"'
+check "11b" "an unset effort binds empty" \
+  'config_dump_env "" "$E11" | grep -qx "export SEAT_EFFORT_b='"''"'"'
+check "11c" "effort on an opencode primary is a config error" \
+  'printf "[seats.a]\nname = \"a\"\nkinds = [\"opencode\", \"claude\"]\neffort = \"high\"\n" > "$TEST_DIR/e11c.toml"; ! out=$(config_dump_env "" "$TEST_DIR/e11c.toml" 2>&1) && [[ $out == *"seats.a.effort: provider kind opencode takes no effort flag"* ]]'
+check "11d" "a level the primary kind does not take is a config error" \
+  'printf "[seats.a]\nname = \"a\"\ndefault_kind = \"claude\"\neffort = \"none\"\n" > "$TEST_DIR/e11d.toml"; ! config_dump_env "" "$TEST_DIR/e11d.toml" >/dev/null 2>&1'
+check "11e" "the plan table shows kinds[0] and the effort" \
+  'printf "[seats.a]\nname = \"a\"\nkinds = [\"claude\", \"opencode\"]\neffort = \"max\"\n" > "$TEST_DIR/e11e.toml"; config_plan_preview x "$TEST_DIR/e11e.toml" | grep "| claude | \`auto\` | max |"'
+
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 (( FAIL == 0 ))
