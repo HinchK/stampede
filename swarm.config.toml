@@ -25,6 +25,14 @@ failover_seat = "arch_1"
 max_verdict_attempts = 2
 worker_timeout_s = 600
 
+[gate]
+# Budget for one suite gate, in seconds: a verdict's suite, the base check and
+# the arbiter's combined-tree gate each get this long before the result is
+# UNDETERMINED (GATE-TIMEOUT-1). Raise it for a repo whose suite outruns the
+# 300 default; SUITE_TIMEOUT_S in the supervisor's environment still wins.
+# Not [headless] worker_timeout_s, which bounds a whole worker turn.
+suite_timeout_s = 300
+
 [proxy]
 enabled = false
 endpoint = "http://localhost:4114/v1"
