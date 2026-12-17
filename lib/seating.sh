@@ -79,7 +79,11 @@ abort_skipped_seat() { # SEAT REASON [PANE] [LOGFILE]
     excerpt=$(head -n 24 "$logf" 2>/dev/null || true)
   fi
   if [[ -n "${excerpt//[[:space:]]/}" ]]; then
-    printf '  %sWhat the pane is showing:%s\n' "${BOLD:-}" "${RESET:-}" >&2
+    if [[ -n "$pane" ]]; then
+      printf '  %sWhat the pane is showing:%s\n' "${BOLD:-}" "${RESET:-}" >&2
+    else
+      printf '  %sError details:%s\n' "${BOLD:-}" "${RESET:-}" >&2
+    fi
     while IFS= read -r line; do
       printf '    %s\n' "$line" >&2
     done <<<"$excerpt"
@@ -87,6 +91,9 @@ abort_skipped_seat() { # SEAT REASON [PANE] [LOGFILE]
   if printf '%s\n' "$excerpt" | grep -q 'Do you trust the contents'; then
     printf '  %sFix: in pane %s choose "Yes, I trust this folder", then re-run startup.%s\n' \
       "${YELLOW:-}" "${pane:-the seat pane}" "${RESET:-}" >&2
+  elif printf '%s\n' "$excerpt" | grep -q 'REFUSING stale branch'; then
+    printf '  %sFix: delete/rename the stale branch (git branch -D swarm/%s/%s), or re-run with WORKTREE_ADOPT_BRANCHES=1.%s\n' \
+      "${YELLOW:-}" "${PROJECT_SLUG:-<slug>}" "$seat" "${RESET:-}" >&2
   else
     printf '  %sFix: resolve this seat (stampede doctor lists provider remedies), then re-run startup.%s\n' \
       "${YELLOW:-}" "${RESET:-}" >&2
@@ -173,6 +180,54 @@ recycle_seat_pane() { # NAME PANE CWD ANCHOR SEAT_IDX [PREV_PANE]
   printf '%s\n' "$new_pane"
 }
 
+# Interactive stale-branch resolver: when worktree_provision refuses an
+# existing seat branch with unmerged commits, show the commits and ask the
+# operator how to proceed (adopt, salvage-rename + fresh, delete + fresh, or
+# abort). Returns 0 with SEAT_STALE_ACTION set to adopt|fresh-salvage|fresh-delete
+# when the operator chooses a recovery path; returns 1 to abort (or when
+# non-interactive).
+_seat_resolve_stale_branch() { # SEAT SLUG
+  local seat="$1" slug="$2"
+  local branch="swarm/${slug}/${seat}"
+  local count="" commits="" line="" choice=""
+  local interactive=0
+
+  SEAT_STALE_ACTION=""
+  if [[ "${SEAT_INTERACTIVE:-}" == "1" ]]; then
+    interactive=1
+  elif [[ "${SEAT_INTERACTIVE:-}" != "0" && -t 0 ]]; then
+    interactive=1
+  fi
+
+  count=$(git -C "$PWD" rev-list --count "HEAD..${branch}" 2>/dev/null || printf '?')
+  commits=$(git -C "$PWD" log --oneline -n 5 "HEAD..${branch}" 2>/dev/null || true)
+
+  warn "Stale seat branch '${branch}' has ${count} commit(s) not on HEAD:"
+  if [[ -n "$commits" ]]; then
+    while IFS= read -r line; do
+      printf '    %s\n' "$line" >&2
+    done <<<"$commits"
+  fi
+
+  (( interactive )) || return 1
+
+  printf '  %sHow would you like to resolve %s?%s\n' "${BOLD:-}" "$branch" "${RESET:-}" >&2
+  printf '    [a] Adopt existing branch and continue (WORKTREE_ADOPT_BRANCHES=1)\n' >&2
+  printf '    [f] Start fresh from HEAD (rename branch to salvage/%s/%s-<ts> first)\n' "$slug" "$seat" >&2
+  printf '    [d] Delete branch and start fresh from HEAD (git branch -D)\n' >&2
+  printf '    [q] Abort startup (default)\n' >&2
+  printf '  %sChoice [a/f/d/Q]: %s' "${YELLOW:-}" "${RESET:-}" >&2
+  if ! read -r choice; then
+    return 1
+  fi
+  case "$choice" in
+    a|A) SEAT_STALE_ACTION="adopt"; return 0 ;;
+    f|F) SEAT_STALE_ACTION="fresh-salvage"; return 0 ;;
+    d|D) SEAT_STALE_ACTION="fresh-delete"; return 0 ;;
+    *)   return 1 ;;
+  esac
+}
+
 seat_boot() { # SEAT_KEY TAB_ANCHOR SEAT_IDX [PREV_PANE]
   local seat_key="$1" tab_anchor="$2" seat_idx="$3" prev_pane="${4:-}"
   local name_var="SEAT_NAME_${seat_key}"
@@ -201,7 +256,7 @@ seat_boot() { # SEAT_KEY TAB_ANCHOR SEAT_IDX [PREV_PANE]
   # SEAT-1 (design §4.C.3): every boot starts from a clean slate — a
   # re-used seat must never inherit the previous seat's paths.
   local seat_cwd="$PWD" wt_branch="" seat_pane="" needs_launch=0
-  local prov_out seat_provisioned prov_attempt
+  local prov_out seat_provisioned prov_attempt prov_err_log prov_branch salvage_branch
   local chain_kinds primary_kind launched_kind fallback_reason start_log
   local health_asks start_attempt try_kind try_model try_effort
 
@@ -251,20 +306,62 @@ seat_boot() { # SEAT_KEY TAB_ANCHOR SEAT_IDX [PREV_PANE]
         # reconciliation once before its retry — the sweep exists to clear
         # exactly the abandoned state that blocks provisioning.
         seat_provisioned=0
+        prov_err_log=$(mktemp)
         for prov_attempt in 1 2; do
-          if prov_out=$(worktree_provision "$seat_name" "$PROJECT_SLUG" "HEAD" "$PWD" 2>/dev/null); then
+          if prov_out=$(worktree_provision "$seat_name" "$PROJECT_SLUG" "HEAD" "$PWD" 2>"$prov_err_log"); then
             seat_cwd=$(sed -n 1p <<<"$prov_out")
             wt_branch=$(sed -n 2p <<<"$prov_out")
             good "Worktree ready: ${seat_cwd} (${wt_branch})"
             seat_provisioned=1
             break
           fi
+          if grep -q 'REFUSING stale branch' "$prov_err_log" 2>/dev/null; then
+            prov_branch="swarm/${PROJECT_SLUG}/${seat_name}"
+            if _seat_resolve_stale_branch "$seat_name" "$PROJECT_SLUG"; then
+              case "$SEAT_STALE_ACTION" in
+                adopt)
+                  if prov_out=$(WORKTREE_ADOPT_BRANCHES=1 worktree_provision "$seat_name" "$PROJECT_SLUG" "HEAD" "$PWD" 2>"$prov_err_log"); then
+                    seat_cwd=$(sed -n 1p <<<"$prov_out")
+                    wt_branch=$(sed -n 2p <<<"$prov_out")
+                    good "Worktree ready (adopted): ${seat_cwd} (${wt_branch})"
+                    seat_provisioned=1
+                  fi
+                  ;;
+                fresh-salvage)
+                  salvage_branch="salvage/${PROJECT_SLUG}/${seat_name}-$(date +%s)"
+                  if git -C "$PWD" branch -m "$prov_branch" "$salvage_branch" 2>"$prov_err_log"; then
+                    note "Preserved stale branch as '${salvage_branch}'"
+                    if prov_out=$(worktree_provision "$seat_name" "$PROJECT_SLUG" "HEAD" "$PWD" 2>"$prov_err_log"); then
+                      seat_cwd=$(sed -n 1p <<<"$prov_out")
+                      wt_branch=$(sed -n 2p <<<"$prov_out")
+                      good "Worktree ready (fresh): ${seat_cwd} (${wt_branch})"
+                      seat_provisioned=1
+                    fi
+                  fi
+                  ;;
+                fresh-delete)
+                  if git -C "$PWD" branch -D "$prov_branch" >/dev/null 2>"$prov_err_log"; then
+                    note "Deleted stale branch '${prov_branch}'"
+                    if prov_out=$(worktree_provision "$seat_name" "$PROJECT_SLUG" "HEAD" "$PWD" 2>"$prov_err_log"); then
+                      seat_cwd=$(sed -n 1p <<<"$prov_out")
+                      wt_branch=$(sed -n 2p <<<"$prov_out")
+                      good "Worktree ready (fresh): ${seat_cwd} (${wt_branch})"
+                      seat_provisioned=1
+                    fi
+                  fi
+                  ;;
+              esac
+            fi
+            break
+          fi
           (( prov_attempt == 1 )) || break
           warn "Worktree provisioning failed for '${seat_name}' — re-running reconciliation once and retrying"
           "${SCRIPT_DIR}/scripts/worktree-sweep.sh" "$PWD" --apply --force --swarm-only --slug "$PROJECT_SLUG" || break
         done
-        if (( ! seat_provisioned )); then
-          abort_skipped_seat "$seat_name" "worktree provisioning failed (reconciliation re-run did not clear it)"
+        if (( seat_provisioned )); then
+          rm -f "$prov_err_log"
+        else
+          abort_skipped_seat "$seat_name" "worktree provisioning failed (reconciliation re-run did not clear it)" "" "$prov_err_log"
         fi
       fi
       ;;

@@ -309,4 +309,69 @@ assert starts[0][-4:] == ['--model', 'gemini-4-neon-low', '--effort', 'high'], s
 assert '--effort' not in starts[1] and '--model' not in starts[1], starts[1]
 PY
 
+# Helper: create a stale unmerged seat branch without an active worktree
+seed_stale_branch() {
+  local br="swarm/${PROJECT_SLUG}/${SEAT_NAME_w1}"
+  git checkout -qb "$br"
+  printf 'unmerged work\n' > stale.txt
+  git add stale.txt
+  git -c user.name=Test -c user.email=t@example.com commit -qm 'wip: stale seat commit'
+  git checkout -q -
+}
+
+echo '==> L: stale branch (non-interactive) — surfaces error and actionable fix'
+mod_env
+SEAT_WORKTREE_w1=1
+seed_stale_branch
+SEAT_INTERACTIVE=0 fatal_cell
+[[ "$SEAT_RC" -eq 1 ]] || { echo "L: rc=$SEAT_RC" >&2; exit 1; }
+grep -q 'Error details:' "$SEAT_CELL/out" || { tail -25 "$SEAT_CELL/out" >&2; exit 1; }
+grep -q 'REFUSING stale branch' "$SEAT_CELL/out" || { tail -25 "$SEAT_CELL/out" >&2; exit 1; }
+grep -q 'WORKTREE_ADOPT_BRANCHES=1' "$SEAT_CELL/out" || { tail -25 "$SEAT_CELL/out" >&2; exit 1; }
+grep -q 'git branch -D swarm/slug/arch-one' "$SEAT_CELL/out" || { tail -25 "$SEAT_CELL/out" >&2; exit 1; }
+
+echo '==> M: stale branch (interactive: adopt) — adopts branch and seats'
+mod_env
+SEAT_WORKTREE_w1=1
+seed_stale_branch
+stale_sha=$(git rev-parse "swarm/${PROJECT_SLUG}/${SEAT_NAME_w1}")
+SEAT_INTERACTIVE=1 seat_boot w1 "$ANCHOR" 0 '' <<<'a'
+wt_dir="$PWD/.herdr-swarm/worktrees/${SEAT_NAME_w1}"
+[[ -d "$wt_dir" ]] || { echo 'M: worktree not created' >&2; exit 1; }
+[[ "$(git -C "$wt_dir" rev-parse HEAD)" == "$stale_sha" ]] || { echo 'M: did not adopt stale commit' >&2; exit 1; }
+
+echo '==> N: stale branch (interactive: fresh-salvage) — renames to salvage/* and seats fresh'
+mod_env
+SEAT_WORKTREE_w1=1
+seed_stale_branch
+main_sha=$(git rev-parse HEAD)
+stale_sha=$(git rev-parse "swarm/${PROJECT_SLUG}/${SEAT_NAME_w1}")
+SEAT_INTERACTIVE=1 seat_boot w1 "$ANCHOR" 0 '' <<<'f'
+wt_dir="$PWD/.herdr-swarm/worktrees/${SEAT_NAME_w1}"
+[[ "$(git -C "$wt_dir" rev-parse HEAD)" == "$main_sha" ]] || { echo 'N: fresh worktree not at HEAD' >&2; exit 1; }
+salv_ref=$(git for-each-ref --format='%(refname)' "refs/heads/salvage/${PROJECT_SLUG}/${SEAT_NAME_w1}-*" | head -n1)
+[[ -n "$salv_ref" && "$(git rev-parse "$salv_ref")" == "$stale_sha" ]] \
+  || { echo "N: salvage branch missing or wrong sha ($salv_ref)" >&2; exit 1; }
+
+echo '==> O: stale branch (interactive: fresh-delete) — deletes branch and seats fresh'
+mod_env
+SEAT_WORKTREE_w1=1
+seed_stale_branch
+main_sha=$(git rev-parse HEAD)
+SEAT_INTERACTIVE=1 seat_boot w1 "$ANCHOR" 0 '' <<<'d'
+wt_dir="$PWD/.herdr-swarm/worktrees/${SEAT_NAME_w1}"
+[[ "$(git -C "$wt_dir" rev-parse HEAD)" == "$main_sha" ]] || { echo 'O: fresh worktree not at HEAD' >&2; exit 1; }
+
+echo '==> P: stale branch (interactive: abort) — fails closed and preserves branch'
+mod_env
+SEAT_WORKTREE_w1=1
+seed_stale_branch
+set +e
+( SEAT_INTERACTIVE=1 seat_boot w1 "$ANCHOR" 0 '' <<<'q' ) > "$SEAT_CELL/out" 2>&1
+SEAT_RC=$?
+set -e
+[[ "$SEAT_RC" -eq 1 ]] || { echo "P: rc=$SEAT_RC" >&2; exit 1; }
+git show-ref --verify --quiet "refs/heads/swarm/${PROJECT_SLUG}/${SEAT_NAME_w1}" \
+  || { echo 'P: branch should still exist after abort' >&2; exit 1; }
+
 printf 'test_seating: PASS\n'
