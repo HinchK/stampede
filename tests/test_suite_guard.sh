@@ -186,6 +186,22 @@ else
   bad "12e make test failed without naming the suite: $(tail -2 "$T/v4pair/make.err")"
 fi
 
+# ── 6. adoption is total ────────────────────────────────────────────────────
+# VERDICT-4 criterion 1: every suite that has an EXIT trap. A suite added
+# later with a bare trap would quietly reopen the false green, so the claim
+# is read from the live tree — the same glob make test runs — not remembered.
+bare=""
+for suite in "$ROOT"/tests/test_*.sh; do
+  if grep -qE '^[[:space:]]*trap .* EXIT' "$suite" && ! grep -q 'suite_guard_wrap' "$suite"; then
+    bare+=" $(basename "$suite")"
+  fi
+done
+if [[ -z "$bare" ]]; then
+  ok "13a every tests/test_*.sh with an EXIT trap wraps it in suite_guard_wrap"
+else
+  bad "13a suites with a bare EXIT trap (no sentinel):${bare}"
+fi
+
 # ── summary ────────────────────────────────────────────────────────────────
 # shellcheck disable=SC2034  # read by suite_guard_wrap when the EXIT trap fires
 SUITE_DONE=1

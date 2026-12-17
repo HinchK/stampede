@@ -4,9 +4,13 @@
 # pane readiness poll (herdr_pane_wait_ready). Scratch repo, stubbed herdr.
 # shellcheck disable=SC2329  # herdr stubs are invoked indirectly by the libs
 set -u
+
+# shellcheck disable=SC1091  # shared abort sentinel (VERDICT-4)
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/helpers/suite-guard.sh"
+SUITE_DONE=0
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 T=$(mktemp -d /tmp/test-hooks-XXXX); T=$(cd "$T" && pwd -P)
-trap 'rm -rf "$T"' EXIT
+trap 'suite_guard_wrap rm -rf "$T"' EXIT
 PASS=0 FAIL=0
 ok()  { printf '  ✓ [%s] %s\n' "$1" "$2"; PASS=$((PASS + 1)); }
 bad() { printf '  ✗ [%s] %s\n' "$1" "$2"; FAIL=$((FAIL + 1)); }
@@ -92,4 +96,6 @@ t0=$SECONDS; herdr_pane_wait_ready w:p1 5
 (( SECONDS - t0 <= 1 )) && ok P3 "unparseable answer → returns at once (agent start decides)" || bad P3 "took $((SECONDS - t0))s"
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
+# shellcheck disable=SC2034  # read by suite_guard_wrap when the EXIT trap fires
+SUITE_DONE=1
 (( FAIL == 0 ))
