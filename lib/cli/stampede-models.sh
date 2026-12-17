@@ -98,6 +98,13 @@ _models_seat_stage() {
   note "A number picks; any other text is taken as a model id."
   _models_menu "$def" 1 "Model:"
   new_model="$MENU_PICK"
+  # A typo or stray answer would otherwise be written as the model id.
+  if [[ "$new_model" != "$def" && -n "$listed" ]] && ! _models_in "$new_model" "$listed"; then
+    if ! confirm "${new_model} is not in the ${new_kind} model list — use it anyway?"; then
+      note "keeping ${def}"
+      new_model="$def"
+    fi
+  fi
 
   printf '\n  %s3. Effort%s\n' "$BOLD" "$RESET"
   if effort_levels=$(providers_effort_levels "$new_kind"); then

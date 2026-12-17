@@ -92,7 +92,10 @@ check "2a" "picking a listed model writes it" 'seat_block "$R" looper | grep -qx
 check "2b" "cost_tier follows the chosen model" 'seat_block "$R" looper | grep -qx "cost_tier = \"high\""'
 check "2c" "comments outside the edited line are preserved" 'grep -q "^# top comment survives" "$R/swarm.config.toml" && grep -q "^# the orchestrator seat" "$R/swarm.config.toml"'
 check "2d" "untouched seat is unchanged" '[[ "$(seat_block "$R" arch_1)" == "$(awk -v h="[seats.arch_1]" "\$0 == h {on = 1; next} /^\\[/ {on = 0} on" "$R/orig.toml")" ]]'
-check "2e" "a typed model id is accepted" 'R2=$(new_repo typed); wiz "$R2" "" my-custom-id "" y "" "" "" y n; seat_block "$R2" looper | grep -qx "model = \"my-custom-id\" # inline note"'
+check "2e" "a typed unlisted model id is accepted once confirmed" 'R2=$(new_repo typed); wiz "$R2" "" my-custom-id y "" y "" "" "" y n; seat_block "$R2" looper | grep -qx "model = \"my-custom-id\" # inline note"'
+R2=$(new_repo stray)
+wiz "$R2" "" y n "" y "" "" "" n n || true
+check "2f" "a stray unlisted entry is not taken without confirmation" 'grep -q "y is not in the agy model list" "$TMP/out" && cmp -s "$R2/swarm.config.toml" "$R2/orig.toml"'
 
 R=$(new_repo kind)
 wiz "$R" "" "" "" "" 2 3 4 y y n || true
