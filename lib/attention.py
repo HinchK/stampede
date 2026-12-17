@@ -225,16 +225,21 @@ class Attention:
         """ROT-1: True when the seat must be treated as mid-rotation.
 
         The fence state is .herdr-swarm/rotations.json (written by
-        lib/rotate.sh). A missing file means no rotations; an unreadable
-        one means every seat is rotating — unknown state never dispatches.
+        lib/rotate.sh). A missing file means no rotations; anything the
+        reader cannot answer — unreadable file, unparseable JSON, or a
+        non-object body — means every seat is rotating: unknown state
+        never dispatches.
         """
         path = self.state_dir / "rotations.json"
         if not path.exists():
             return False
         try:
-            seats = json.loads(path.read_text()).get("seats", {})
-        except ValueError:
+            data = json.loads(path.read_text())
+        except (OSError, ValueError):
             return True
+        if not isinstance(data, dict):
+            return True
+        seats = data.get("seats", {})
         if not isinstance(seats, dict):
             return True
         entry = seats.get(seat)

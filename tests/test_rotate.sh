@@ -118,6 +118,11 @@ herdr() {
       printf 'ses-new-1\n' > "$SCRATCH/hsid"
     fi
     printf 'running\n' > "$SCRATCH/hphase"
+    # The restarted agent's reply lands in the pane's scrollback: append the
+    # reply fixture (H_PANE_APPEND) to the pane file on start.
+    if [[ -n "${H_PANE_APPEND:-}" && -f "${H_PANE_APPEND:-}" && -n "${H_PANE_FILE:-}" ]]; then
+      cat "${H_PANE_APPEND:-}" >> "${H_PANE_FILE:-}" 2>/dev/null || true
+    fi
     printf '%s\n' "${H_START_OUT:-{\"id\":\"cli:agent:start\",\"result\":{}}}"
     return "${H_START_RC:-0}"
   fi
@@ -148,7 +153,7 @@ herdr() {
 reset_herd() {
   : > "$H_LOG"
   rm -f "$SCRATCH/hphase" "$SCRATCH/hsid"
-  unset H_PANE_FILE H_STATUS H_PROMPT_RC H_START_RC H_KIND H_PANES_JSON H_CWD \
+  unset H_PANE_FILE H_PANE_APPEND H_STATUS H_PROMPT_RC H_START_RC H_KIND H_PANES_JSON H_CWD \
         H_NO_EXIT H_NO_NEW_SESSION 2>/dev/null || true
 }
 
@@ -316,9 +321,11 @@ nothing_changed "C1 dry-run"
 # ── [D] a clean seat rotates end to end ─────────────────────────────────────
 build_target
 sha=$(git -C "$T_WT" rev-parse HEAD)
-printf 'chatter\nARCH DONE #T1 %s\nSEAT READY seat-x-dev %s\n' "$sha" "$sha" > "$SCRATCH/pane-d.txt"
+printf 'chatter\nARCH DONE #T1 %s\n' "$sha" > "$SCRATCH/pane-d.txt"
+printf 'SEAT READY seat-x-dev %s\n' "$sha" > "$SCRATCH/pane-d-reply.txt"
 printf '{"ts":1,"ticket":"T1","sha":"%s","seat":"seat-x-dev","suite":"green"}\n' "$sha" > "$T_STATE/session-verdicts.jsonl"
 H_PANE_FILE="$SCRATCH/pane-d.txt"
+H_PANE_APPEND="$SCRATCH/pane-d-reply.txt"
 R_RC=0; R_OUT=$(rotate_seat "seat-x-dev" 2>&1) || R_RC=$?
 [[ "$R_RC" == 0 ]] && ok "D1 rotation rc 0" || bad "D1 rc=$R_RC: $(tail -3 <<<"$R_OUT")"
 
@@ -358,12 +365,18 @@ grep -q '^agent prompt seat-x-dev STANDING BRIEF' "$H_LOG" && ok "D7 brief deliv
 grep -q '^agent prompt seat-x-dev ROTATION PROOF' "$H_LOG" && ok "D8 proof prompt sent" \
   || bad "D8 no ROTATION PROOF prompt"
 
-# ledger: rotations counter + last_rotated
+# ledger: rotations counter + last_rotated + the pane the seat actually runs on
 if jq -e --arg s seat-x-dev '.seats[]? | select(.name == $s)
     | (.rotations // 0) == 1 and (.last_rotated // 0) > 0' "$T_STATE/seats.json" >/dev/null 2>&1; then
   ok "D9 ledger records rotations=1 + last_rotated"
 else
   bad "D9 ledger not updated: $(jq -c --arg s seat-x-dev '.seats[]? | select(.name==$s)' "$T_STATE/seats.json")"
+fi
+if jq -e --arg s seat-x-dev --arg p wT:p2 '.seats[]? | select(.name == $s) | .pane == $p' \
+    "$T_STATE/seats.json" >/dev/null 2>&1; then
+  ok "D9 ledger keeps the unchanged pane (wT:p2)"
+else
+  bad "D9 ledger pane drifted: $(jq -r --arg s seat-x-dev '.seats[]? | select(.name==$s) | .pane' "$T_STATE/seats.json")"
 fi
 
 # telemetry: one seat.rotate event with old and new session ids
@@ -393,6 +406,13 @@ if [[ "$R_RC" == 0 ]] && grep -q '^pane close wT:p2$' "$H_LOG" \
 else
   bad "E1 recycle path wrong (rc=$R_RC) out=[$(tail -4 <<<"$R_OUT" | tr '\n' '|')] herdr=[$(grep -E '^(pane |agent start)' "$H_LOG" | tail -8 | tr '\n' '|')]"
 fi
+# [BLOCK 2] the ledger must follow the seat onto the recycled pane
+if jq -e --arg s seat-x-dev --arg p wT:p3 '.seats[]? | select(.name == $s) | .pane == $p' \
+    "$T_STATE/seats.json" >/dev/null 2>&1; then
+  ok "E1 ledger follows the recycled pane (wT:p3)"
+else
+  bad "E1 ledger pane stale: $(jq -r --arg s seat-x-dev '.seats[]? | select(.name==$s) | .pane' "$T_STATE/seats.json")"
+fi
 unset ROTATE_EXIT_WAIT_S
 
 # [E2] the seat never anchors SEAT READY: fenced rotating, non-zero, log path
@@ -416,7 +436,9 @@ unset ROTATE_READY_TIMEOUT_S
 build_target
 sha=$(git -C "$T_WT" rev-parse HEAD)
 printf 'SEAT READY seat-x-dev %s\n' "$sha" > "$SCRATCH/pane-e3.txt"
+printf 'SEAT READY seat-x-dev %s\n' "$sha" > "$SCRATCH/pane-e3-reply.txt"
 H_PANE_FILE="$SCRATCH/pane-e3.txt"
+H_PANE_APPEND="$SCRATCH/pane-e3-reply.txt"
 H_NO_NEW_SESSION=1
 R_RC=0; R_OUT=$(rotate_seat "seat-x-dev" 2>&1) || R_RC=$?
 if [[ "$R_RC" != 0 ]] && grep -q "session id did not change" <<<"$R_OUT"; then
@@ -572,6 +594,108 @@ if [[ ! -d "$T_STATE/pids" && ! -d "$T_STATE/logs" ]]; then
 else
   bad "G3 headless created state before refusing"
 fi
+
+# ── [H] reviewer round 1 regressions (reviews/rot-1-9bfa264.md) ─────────────
+
+# [H1] trailing whitespace on the SEAT READY line still yields the sha
+build_target
+sha=$(git -C "$T_WT" rev-parse HEAD)
+printf 'chatter\n' > "$SCRATCH/pane-h1.txt"
+printf 'SEAT READY seat-x-dev %s \n' "$sha" > "$SCRATCH/pane-h1-reply.txt"
+H_PANE_FILE="$SCRATCH/pane-h1.txt"
+H_PANE_APPEND="$SCRATCH/pane-h1-reply.txt"
+export ROTATE_READY_TIMEOUT_S=2
+R_RC=0; R_OUT=$(rotate_seat "seat-x-dev" 2>&1) || R_RC=$?
+unset ROTATE_READY_TIMEOUT_S
+if [[ "$R_RC" == 0 ]]; then
+  ok "H1 trailing space after the sha still proves ready"
+else
+  bad "H1 trailing space: rc=$R_RC $(tail -2 <<<"$R_OUT")"
+fi
+
+# [H2] CRLF pane output still yields the sha
+build_target
+sha=$(git -C "$T_WT" rev-parse HEAD)
+printf 'chatter\n' > "$SCRATCH/pane-h2.txt"
+printf 'SEAT READY seat-x-dev %s\r\n' "$sha" > "$SCRATCH/pane-h2-reply.txt"
+H_PANE_FILE="$SCRATCH/pane-h2.txt"
+H_PANE_APPEND="$SCRATCH/pane-h2-reply.txt"
+export ROTATE_READY_TIMEOUT_S=2
+R_RC=0; R_OUT=$(rotate_seat "seat-x-dev" 2>&1) || R_RC=$?
+unset ROTATE_READY_TIMEOUT_S
+if [[ "$R_RC" == 0 ]]; then
+  ok "H2 CRLF line ending still proves ready"
+else
+  bad "H2 CRLF: rc=$R_RC $(tail -2 <<<"$R_OUT")"
+fi
+
+# [H3] a failing git status is unanswerable, never clean
+build_target
+wt_git_dir=$(git -C "$T_WT" rev-parse --absolute-git-dir)
+printf 'corrupt index garbage\n' > "$wt_git_dir/index"
+R_RC=0; R_OUT=$(rotate_seat "seat-x-dev" 2>&1) || R_RC=$?
+if [[ "$R_RC" == 2 ]] && grep -q "REFUSED — dirty-worktree" <<<"$R_OUT" \
+   && grep -q "unanswerable" <<<"$R_OUT"; then
+  ok "H3 git status failure refuses (dirty-worktree, unanswerable)"
+else
+  bad "H3 corrupt index: rc=$R_RC $(tail -2 <<<"$R_OUT")"
+fi
+nothing_changed "H3"
+
+# [H4] seat_is_rotating fails closed on non-object and unreadable state
+build_target
+cat > "$SCRATCH/h4_probe.py" <<'PYCODE'
+import sys
+sys.path.insert(0, sys.argv[1])
+from pathlib import Path
+from attention import Attention
+
+att = Attention(Path(sys.argv[2]))
+rot = att.state_dir / "rotations.json"
+
+rot.write_text("[]")
+if not att.seat_is_rotating("any-seat"):
+    print("FAIL [] at the top level did not fail closed"); sys.exit(1)
+rot.write_text('{"seats": null}')
+if not att.seat_is_rotating("any-seat"):
+    print("FAIL seats:null did not fail closed"); sys.exit(1)
+rot.write_text('{"version":1,"seats":{"a":{"state":"rotating"}}}')
+if att.seat_is_rotating("other-seat"):
+    print("FAIL unmarked seat treated as rotating"); sys.exit(1)
+rot.write_text("garbage{")
+if not att.seat_is_rotating("any-seat"):
+    print("FAIL unparseable JSON did not fail closed"); sys.exit(1)
+rot.write_text("{}")
+rot.chmod(0o000)
+try:
+    if not att.seat_is_rotating("any-seat"):
+        print("FAIL unreadable file did not fail closed"); sys.exit(1)
+finally:
+    rot.chmod(0o644)
+print("OK")
+PYCODE
+G_PY_OUT=$("$PYTHON_BIN" "$SCRATCH/h4_probe.py" "$REPO_ROOT/lib" "$T" 2>&1) || true
+if [[ "$G_PY_OUT" == "OK" ]]; then
+  ok "H4 seat_is_rotating fails closed (non-object, seats:null, unparseable, unreadable)"
+else
+  bad "H4 hardening: $G_PY_OUT"
+fi
+
+# [H5] a stale pre-rotation SEAT READY line never proves this rotation
+build_target
+sha=$(git -C "$T_WT" rev-parse HEAD)
+printf 'old chatter\nSEAT READY seat-x-dev %s\n' "$sha" > "$SCRATCH/pane-h5.txt"
+H_PANE_FILE="$SCRATCH/pane-h5.txt"
+export ROTATE_READY_TIMEOUT_S=1
+R_RC=0; R_OUT=$(rotate_seat "seat-x-dev" 2>&1) || R_RC=$?
+if [[ "$R_RC" != 0 ]] && grep -q "no SEAT READY anchor" <<<"$R_OUT"; then
+  ok "H5 stale scrollback line does not satisfy the proof"
+else
+  bad "H5 stale line: rc=$R_RC $(tail -2 <<<"$R_OUT")"
+fi
+rc=0; rotate_seat_is_rotating "$T_STATE" "seat-x-dev" >/dev/null 2>&1 || rc=$?
+[[ "$rc" == 0 ]] && ok "H5 fence left set (proof never established)" || bad "H5 fence dropped"
+unset ROTATE_READY_TIMEOUT_S
 
 unset ROT_STUB_LOG ROT_STUB_PANE
 export PATH="${PATH#"$SCRATCH/bin":}"

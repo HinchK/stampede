@@ -241,40 +241,75 @@ _rotate_recycle() { # SEAT PANE CWD
   recycle_seat_pane "$1" "$2" "$3" "$anchor" 2
 }
 
-# _rotate_wait_ready SEAT TIMEOUT_S — poll the pane for the seat's anchored
-# proof line; rc 0 + ROTATE_READY_SHA (canonicalised against the object
-# store, so a short sha still matches) only when it equals the live HEAD.
-_rotate_wait_ready() { # SEAT TIMEOUT_S
-  local seat="$1" out="" line="" got="" canon="" re=""
+# _rotate_count_ready SEAT TEXT — matching proof lines in a pane snapshot.
+# The pre-exit baseline (CONCERNS-2, review round 1): a stale SEAT READY
+# line a previous rotation at the same HEAD left in the scrollback must not
+# satisfy this rotation's proof, so the post-restart match count has to
+# exceed it. A recycled pane starts from zero (fresh scrollback).
+_rotate_count_ready() { # SEAT TEXT
+  local seat="$1" line="" got="" canon="" re="" n=0
+  re="^SEAT READY ${seat} ([0-9a-fA-F]{7,40})[[:space:]]*\$"
+  while IFS= read -r line; do
+    [[ -n "$line" ]] || continue
+    if [[ "$line" =~ $re ]]; then
+      got="${BASH_REMATCH[1]}"
+      canon=$(git -C "$ROTATE_WT_DIR" rev-parse --verify --quiet "${got}^{commit}" 2>/dev/null) || canon=""
+      if [[ -n "$canon" && "$canon" == "$ROTATE_WANT_SHA" ]]; then
+        n=$(( n + 1 ))
+      fi
+    fi
+  done <<<"$2"
+  printf '%s\n' "$n"
+}
+
+# _rotate_wait_ready SEAT TIMEOUT_S BASELINE — poll the pane for the seat's
+# anchored proof line; rc 0 + ROTATE_READY_SHA (canonicalised against the
+# object store, so a short sha still matches) only when the number of
+# matching lines EXCEEDS the pre-exit baseline (a stale line cannot prove a
+# new rotation) and the sha equals the live HEAD. The sha is captured from
+# the regex itself (BASH_REMATCH[1]) — trailing whitespace and CRLF ride in
+# the [[:space:]]* tail and never contaminate the extraction (BLOCK 1,
+# review round 1).
+_rotate_wait_ready() { # SEAT TIMEOUT_S BASELINE
+  local seat="$1" out="" line="" got="" canon="" re="" hits=0 proof_sha=""
   local deadline=$(( SECONDS + ${2:-180} ))
-  re="^SEAT READY ${seat} [0-9a-fA-F]{7,40}[[:space:]]*\$"
+  local baseline="${3:-0}"
+  re="^SEAT READY ${seat} ([0-9a-fA-F]{7,40})[[:space:]]*\$"
   ROTATE_READY_SHA=""
   while (( SECONDS < deadline )); do
     out=$(herdr agent read "$seat" --source recent-unwrapped 2>/dev/null) || out=""
+    hits=0
     while IFS= read -r line; do
       if [[ "$line" =~ $re ]]; then
-        got="${line##* }"
+        got="${BASH_REMATCH[1]}"
         canon=$(git -C "$ROTATE_WT_DIR" rev-parse --verify --quiet "${got}^{commit}" 2>/dev/null) || canon=""
         if [[ -n "$canon" && "$canon" == "$ROTATE_WANT_SHA" ]]; then
-          ROTATE_READY_SHA="$canon"
-          return 0
+          hits=$(( hits + 1 ))
+          proof_sha="$canon"
         fi
       fi
     done <<<"$out"
+    if (( hits > baseline )); then
+      ROTATE_READY_SHA="$proof_sha"
+      return 0
+    fi
     sleep "${ROTATE_POLL_S:-2}"
   done
   return 1
 }
 
-# _rotate_ledger_bump SEAT — rotations counter + last_rotated on the seat's
-# ledger entry, written atomically.
-_rotate_ledger_bump() { # SEAT
+# _rotate_ledger_bump SEAT PANE — rotations counter + last_rotated on the
+# seat's ledger entry AND the pane the seat now runs on (BLOCK 2, review
+# round 1: after a recycle the old pane is closed — the ledger must follow
+# the relaunch pane or later rotations, status and teardown chase a dead
+# pane). Written atomically; writing the unchanged pane is a no-op.
+_rotate_ledger_bump() { # SEAT PANE
   local f="${STATE_DIR}/seats.json" now tmp=""
   now=$(date +%s)
   tmp=$(mktemp "${f}.tmp.XXXXXX") || return 1
-  jq --arg s "$1" --argjson ts "$now" \
+  jq --arg s "$1" --arg p "$2" --argjson ts "$now" \
     '(.seats[]? | select(.name == $s))
-     |= (.rotations = ((.rotations // 0) + 1) | .last_rotated = $ts)' \
+     |= (.rotations = ((.rotations // 0) + 1) | .last_rotated = $ts | .pane = $p)' \
     "$f" > "$tmp" 2>/dev/null || { rm -f "$tmp"; return 1; }
   mv "$tmp" "$f"
 }
@@ -293,6 +328,7 @@ _rotate_seat_impl() { # SEAT [--dry-run]
   local seat="${1:-}" dry_run=0
   local key entry pane kind wt_dir branch agent_json status old_sid pane_out
   local prc=0 ow_rc=0 dirty="" head="" root_head="" known=0 line t="" sha="" infl=""
+  local ready_baseline=0
   if [[ -z "$seat" || "${2:-}" == "-h" || "${2:-}" == "--help" ]]; then
     printf 'Usage: rotate_seat <seat> [--dry-run]\n' >&2
     exit 2
@@ -392,11 +428,14 @@ _rotate_seat_impl() { # SEAT [--dry-run]
                  2) _rr attention-inflight "attention.json unreadable" ;; esac
   fi
 
-  # 9. the worktree is clean
+  # 9. the worktree is clean — and the probe itself must answer (BLOCK 3,
+  # review round 1: a failed `git status` is unanswerable, never clean)
   if ! git -C "$wt_dir" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-    _rr worktree-unanswerable "git cannot resolve the seat worktree at ${wt_dir:-<empty>}"
+    _rr dirty-worktree "git cannot resolve the seat worktree at ${wt_dir:-<empty>}"
   fi
-  dirty=$(git -C "$wt_dir" status --porcelain 2>/dev/null) || true
+  if ! dirty=$(git -C "$wt_dir" status --porcelain 2>/dev/null); then
+    _rr dirty-worktree "git status failed in ${wt_dir} — unanswerable"
+  fi
   [[ -z "$dirty" ]] || _rr dirty-worktree "${wt_dir} has uncommitted or untracked changes"
 
   # 10. HEAD is known to the supervisor (stop-anchor's own test)
@@ -416,7 +455,6 @@ _rotate_seat_impl() { # SEAT [--dry-run]
     done < <(git -C "$REPO_DIR" for-each-ref --format='%(refname)' 'refs/heads/swarm/*/integration' 2>/dev/null)
   fi
   if (( ! known )); then
-    _rotate_anchor_harvested "x" "$head" || true
     if ! jq -e -s --arg h "$head" \
         'any(.[]; (.sha // "") as $s | ($s | length) >= 7 and ($h | startswith($s)))' \
         "$STATE_DIR/session-verdicts.jsonl" >/dev/null 2>&1; then
@@ -496,6 +534,13 @@ _rotate_seat_impl() { # SEAT [--dry-run]
     exit 1
   fi
 
+  # The proof target and the pre-exit baseline: a stale SEAT READY line a
+  # previous rotation at the same HEAD left in the scrollback must not
+  # satisfy this rotation's proof (CONCERNS-2, review round 1).
+  ROTATE_WT_DIR="$wt_dir"
+  ROTATE_WANT_SHA="$head"
+  ready_baseline=$(_rotate_count_ready "$seat" "$pane_out")
+
   # Re-render (step 5): the brief comes from today's briefs/*.in.md + config,
   # never a stale render. A render failure aborts BEFORE the agent is killed.
   export STAMPEDE_CONFIG_FILE="${REPO_DIR}/swarm.config.toml"
@@ -509,13 +554,14 @@ _rotate_seat_impl() { # SEAT [--dry-run]
     printf 'rotate: could not submit /exit to %s — the seat stays fenced rotating (log: %s)\n' "$seat" "$snap" >&2
     exit 1
   fi
-  local relaunch_pane="$pane"
+  local relaunch_pane="$pane" recycled=0
   if ! _rotate_wait_shell "$pane" "${ROTATE_EXIT_WAIT_S:-30}"; then
     printf 'rotate: the shell prompt did not return after /exit — recycling the pane\n' >&2
     relaunch_pane=$(_rotate_recycle "$seat" "$pane" "$wt_dir") || {
       printf 'rotate: pane recycle failed for %s — the seat stays fenced rotating (log: %s)\n' "$seat" "$snap" >&2
       exit 1
     }
+    recycled=1
   fi
 
   # Relaunch through the boot's own provider path: model, effort, the
@@ -538,14 +584,12 @@ _rotate_seat_impl() { # SEAT [--dry-run]
   fi
 
   # Release only on proof (step 6): BOTH the anchored line whose sha equals
-  # the live worktree HEAD, and a new agent_session.value.
-  ROTATE_WT_DIR="$wt_dir"
-  ROTATE_WANT_SHA=$(git -C "$wt_dir" rev-parse HEAD 2>/dev/null) || ROTATE_WANT_SHA=""
-  if [[ -z "$ROTATE_WANT_SHA" ]]; then
-    printf 'rotate: live HEAD unresolvable for %s — the seat stays fenced rotating (log: %s)\n' "$seat" "$snap" >&2
-    exit 1
+  # the live worktree HEAD, and a new agent_session.value. A recycled pane
+  # has fresh scrollback, so its baseline is zero.
+  if (( recycled )); then
+    ready_baseline=0
   fi
-  if ! _rotate_wait_ready "$seat" "${ROTATE_READY_TIMEOUT_S:-180}"; then
+  if ! _rotate_wait_ready "$seat" "${ROTATE_READY_TIMEOUT_S:-180}" "$ready_baseline"; then
     printf 'rotate: no SEAT READY anchor from %s within %ss — the seat stays fenced rotating (log: %s)\n' \
       "$seat" "${ROTATE_READY_TIMEOUT_S:-180}" "$snap" >&2
     exit 1
@@ -572,7 +616,7 @@ _rotate_seat_impl() { # SEAT [--dry-run]
     "$PYTHON_BIN" "${_ROTATE_LIB_DIR}/telemetry.py" log "$sid" seat.rotate "$seat" - "$payload" \
       --trace-dir "${STATE_DIR}/traces" >/dev/null 2>&1 || true
   fi
-  _rotate_ledger_bump "$seat" \
+  _rotate_ledger_bump "$seat" "$relaunch_pane" \
     || printf 'rotate: WARNING — ledger update failed for %s (rotation stands)\n' "$seat" >&2
   printf 'rotate: %s rotated — session %s → %s (proof sha %s, log: %s)\n' \
     "$seat" "${old_sid:-<none>}" "$new_sid" "${ROTATE_READY_SHA:0:12}" "$snap"
