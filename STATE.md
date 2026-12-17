@@ -1,5 +1,26 @@
 # Swarm State Checkpoint: Universal Herdr Swarm (`herd-swarm`)
 
+**Updated:** 2026-12-17  
+**HEAD on main:** `ec61fd3` (`docs: add SEATPROF-1, ROT-1 and ROT-2 context-hygiene tickets`). Root tree carries uncommitted `lib/seating.sh` + `tests/test_seating.sh` edits that are not PM's.  
+
+### Decisions Made
+- **Herd audit 2026-12-17 (five read-only seat probes):** integration is wedged. `SUITE_TIMEOUT_S` defaults to 300s (`loop-bot-herd.sh:43`, env-only) and `make test` exceeds it, so #234 (`7439287`) returns UNDETERMINED on every drain pass and #CFG-PATH-1 (`32476ef`) is starved behind it, never gated. Tracked as #GATE-TIMEOUT-1.
+- **PR #249 must not be promoted:** it carries only WIP commit `8ad5fd3` (RED test, no implementation; bash-3.2 `_unsets[@]` crash with a false-green exit 0; lint failure). Replace after `32476ef` integrates.
+- **Ticket statuses reconciled:** CFG-INJ-1, DOWN-SWEEP-1, REVIEW-FIX-1, VERDICT-3 are `resolved`. Retroactive tickets added for MODELS-1 and CFG-PATH-1.
+
+### Open Items
+- **Operator action (not PM):** restart the supervisor with `SUITE_TIMEOUT_S=900` exported so #234 then #CFG-PATH-1 can gate. Then human-run `drain` / `promote --pr --confirm` and close issue #234.
+- **PR #250 (`MODELS-2`):** open. Ubuntu leg failed in `test_arbiter.sh` (tmp-dir race, unreproduced), tracked as #FLAKE-ARB-1. Rerun the job.
+- **PR #233 (`VERDICT-4`):** draft, `CONFLICTING`, 35 behind main. Reproduced defects: `pipefail` abort in `_drain_tree_kill`, trap armed before `source` in `test_suite_guard.sh`. Rebase or close.
+- **Ticket 84:** `skipped` verdict in `session-verdicts.jsonl` was never escalated.
+- **Helper timing probe:** per-suite runtimes pending.
+- **Hygiene:** 6 diverged remote branches (two 267 and 684 behind), 98 merged remote-tracking refs, `.DS_Store` under `docs/`.
+
+### Next Immediate Action
+- Operator restarts the supervisor with `SUITE_TIMEOUT_S=900`; arch seat takes #GATE-TIMEOUT-1.
+
+---
+
 **Updated:** 2026-12-08  
 **HEAD on main:** `d7d7944` (PR #202 and PR #201 merged, Tag `v0.7.0` published)  
 **Suites:** 39 green, `make check` green on `main` CI (macOS + Ubuntu), version 0.7.0  

@@ -2,7 +2,7 @@
 id: REVIEW-FIX-1
 title: "Close the gaps the review found in the CFG-INJ-1 and DOWN-SWEEP-1 fixes"
 type: wayfinder:defect
-status: in_progress
+status: resolved
 assignee: claude
 owns: lib/briefs.sh, lib/standby.sh, lib/lifecycle.sh, herdr-loop-swarm.sh, CHANGELOG.md, tests/test_briefs.sh, tests/test_standby.sh, tests/test_worktree.sh, maps/tickets/review-fix-1-close-review-gaps.md
 github_issue: 245

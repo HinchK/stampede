@@ -2,7 +2,7 @@
 id: CFG-INJ-1
 title: "Config values must never run code"
 type: wayfinder:defect
-status: in_progress
+status: resolved
 assignee: claude
 owns: lib/config.sh, lib/briefs.sh, tests/test_config.sh, tests/test_briefs.sh, maps/tickets/cfg-inj-1-config-values-are-data.md
 github_issue: 241

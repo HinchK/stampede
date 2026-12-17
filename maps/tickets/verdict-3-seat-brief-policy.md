@@ -2,7 +2,7 @@
 id: VERDICT-3
 title: "Seat-brief policy from the recovered stash: done-criteria preamble and context-budget cap"
 type: wayfinder:task
-status: backlog
+status: resolved
 assignee: arch
 blocked_by: VERDICT-1
 owns: briefs/

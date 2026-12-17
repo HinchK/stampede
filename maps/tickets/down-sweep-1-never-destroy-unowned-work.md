@@ -2,7 +2,7 @@
 id: DOWN-SWEEP-1
 title: "down closes only workspaces it created; the sweep never deletes ignored files"
 type: wayfinder:defect
-status: in_progress
+status: resolved
 assignee: claude
 owns: lib/lifecycle.sh, herdr-loop-swarm.sh, scripts/worktree-sweep.sh, tests/test_worktree.sh, tests/test_worktree_sweep.sh, tests/test_frontier_launch.sh, maps/tickets/down-sweep-1-never-destroy-unowned-work.md
 github_issue: 243
