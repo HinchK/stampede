@@ -57,6 +57,18 @@ headless_spawn() {
   _hl_cfg
   local worker="${1:?worker name required}" brief="${2:?brief file required}" \
         wt="${3:?worktree dir required}" kind="${4:-opencode}"
+  # ROT-1 fence: a seat mid-rotation is never dispatched into (the fence
+  # state is .herdr-swarm/rotations.json; unreadable = rotating, the same
+  # fail-closed bar as loop-bot-herd.sh cmd_dispatch).
+  local rot_state=""
+  if [[ -f "${HL_STATE}/rotations.json" ]]; then
+    rot_state=$(jq -r --arg s "$worker" '.seats[$s].state // "clean"' \
+      "${HL_STATE}/rotations.json" 2>/dev/null) || rot_state="rotating"
+    if [[ "$rot_state" != "clean" ]]; then
+      printf 'headless: %s is mid-rotation (rotations.json) — dispatch refused\n' "$worker" >&2
+      return 1
+    fi
+  fi
   local pidfile="$HL_PIDS/$worker.pid" log="$HL_LOGS/$worker.log" hook_json
   hook_json=$(stop_hook_settings)   # item 5: claude workers get the ARCH DONE Stop hook
 
