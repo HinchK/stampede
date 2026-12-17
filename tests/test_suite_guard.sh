@@ -53,8 +53,12 @@ mini_plain() { # FILE BODY — the OLD shape: a bare trap, no sentinel
   } > "$T/$1"
 }
 
+# Each miniature runs under the suite's own interpreter, the way a real suite
+# runs under whatever invoked it (/bin/bash under make test; 5.x on the Ubuntu
+# leg). Pinned to /bin/bash, a bash 5 run of this suite on macOS said nothing
+# about bash 5 — the minis were still 3.2's.
 run_mini() { # FILE → rc; stdout in FILE.out, stderr in FILE.err
-  /bin/bash "$T/$1" > "$T/$1.out" 2> "$T/$1.err" && rc=0 || rc=$?
+  "$BASH" "$T/$1" > "$T/$1.out" 2> "$T/$1.err" && rc=0 || rc=$?
 }
 
 aborted() { grep -q 'ABORTED before its summary' "$T/$1.err"; }
@@ -99,9 +103,19 @@ expect 6a "$rc" 1 "a death inside a || operand is red"
 if aborted 6-operand.sh; then ok "6b the ||-operand death is named as an abort"; else bad "6b no ABORTED message"; fi
 
 # ── 3. the old shape is the false green this ticket exists to close ─────────
+# The control's rc is the interpreter's to give, not this suite's to pick. On
+# the 3.2 floor an unbound death carries a PENDING status of 0, so the old
+# trap's successful rm is the script's status: rc 0, the false green itself.
+# Bash 4+ keeps the status that was in effect when the trap fired, so there
+# the old shape is already red. Both are pinned, by the same boundary 12d
+# uses below — each says why the 3.2 leg needs the sentinel.
 mini_plain 9-old.sh 'echo one; echo "$NOPE_GUARD"; echo two'
 run_mini 9-old.sh
-expect 9a "$rc" 0 "control: the old bare trap still exits 0 over the same death"
+if [[ "${BASH_VERSINFO[0]}" -lt 4 ]]; then
+  expect 9a "$rc" 0 "control: the old bare trap false-greens on the 3.2 floor (rc 0 over the same death)"
+else
+  expect 9a "$rc" 1 "control: on bash ${BASH_VERSINFO[0]} the old bare trap is already red (the false green is the 3.2 floor's)"
+fi
 [[ ! -d "$(mini_dir 9-old.sh)" ]] \
   && ok "9b control: the old trap still cleans up (the status, not the cleanup, was the bug)" \
   || bad "9b control: old trap left the scratch dir"
