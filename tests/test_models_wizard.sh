@@ -139,5 +139,58 @@ bash -c 'source "$1"; eval "$(config_dump_env "" "$2")"; cd "$3"
 check "8a" "effort chosen by the wizard reaches herdr agent start argv" \
   'grep -qx "agent start looper --kind agy --pane p1 -- --model gemini-4-neon-high --effort high" "$HERDR_CALLS"'
 
+# MODELS-2: agy reads a model id's effort suffix (-low, -medium, -high, -xhigh) as its
+# effort and rejects a different --effort at launch, so the wizard refuses the pair first.
+R=$(new_repo suffix)
+check "9a" "--seat with a suffix that contradicts EFFORT is refused, even with --yes" \
+  '! "$ROOT/bin/stampede" models "$R" --yes --seat looper=agy:gemini-4-neon-low:high </dev/null'
+check "9b" "the refusal writes nothing and stages no file" \
+  'cmp -s "$R/swarm.config.toml" "$R/orig.toml" && [[ -z "$(find "$R" -maxdepth 1 -name ".swarm.config.toml.*")" ]]'
+"$ROOT/bin/stampede" models "$R" --dry-run --seat looper=agy:gemini-4-neon-low:high </dev/null >"$TMP/out" 2>"$TMP/err" || true
+check "9c" "the refusal is one line naming the model and the effort" \
+  '[[ "$(wc -l < "$TMP/err" | tr -d " ")" == 1 ]] && grep -q "gemini-4-neon-low" "$TMP/err" && grep -qw high "$TMP/err"'
+check "9d" "a matching suffix is accepted and written" \
+  '"$ROOT/bin/stampede" models "$R" --yes --seat looper=agy:gemini-4-neon-low:low </dev/null > "$TMP/out" 2>&1 && seat_block "$R" looper | grep -qx "effort = \"low\""'
+check "9e" "a model with no suffix takes any offered effort" \
+  '"$ROOT/bin/stampede" models "$R" --dry-run --seat looper=agy:my-custom-id:high </dev/null > "$TMP/out" 2>&1 && grep -q "^+effort = \"high\"" "$TMP/out"'
+check "9f" "an empty EFFORT is accepted with a suffixed model" \
+  '"$ROOT/bin/stampede" models "$R" --dry-run --seat looper=agy:gemini-4-neon-high: </dev/null > "$TMP/out" 2>&1 && grep -q "^+model = \"gemini-4-neon-high\"" "$TMP/out"'
+check "9g" "an empty MODEL keeps the current id, whose suffix still counts" \
+  '! "$ROOT/bin/stampede" models "$R" --dry-run --seat looper=agy::high </dev/null'
+ok_all=1
+for s in low medium high xhigh; do
+  "$ROOT/bin/stampede" models "$R" --dry-run --seat "looper=agy:some-id-$s:$s" </dev/null >/dev/null 2>&1 || ok_all=0
+done
+desc="every suffix (-low, -medium, -high, -xhigh) is accepted when it matches"
+if (( ok_all )); then ok "9h" "$desc"; else bad "9h" "$desc"; fi
+ok_all=1
+for pair in low:high medium:low high:xhigh xhigh:medium; do
+  "$ROOT/bin/stampede" models "$R" --dry-run --seat "looper=agy:some-id-${pair%%:*}:${pair##*:}" </dev/null >/dev/null 2>&1 && ok_all=0
+done
+desc="every suffix (-low, -medium, -high, -xhigh) is refused when it differs"
+if (( ok_all )); then ok "9i" "$desc"; else bad "9i" "$desc"; fi
+
+# MODELS-2: in the wizard the Effort step offers only what the chosen id allows, so a
+# listed or typed id can never be written with a conflicting effort.
+R=$(new_repo imenu)
+wiz "$R" "" 2 4 y "" "" "" y n || true
+check "10a" "a listed id with a suffix is not written with a conflicting effort" \
+  'seat_block "$R" looper | grep -qx "model = \"gemini-4-neon-high\" # inline note" && ! seat_block "$R" looper | grep -q "^effort = "'
+check "10b" "the Effort step says the suffix decides and refuses the other level" \
+  'grep -q "gemini-4-neon-high ends in -high" "$TMP/out" && grep -q "not an option: 4" "$TMP/out"'
+R=$(new_repo ipick)
+wiz "$R" "" 2 2 y "" "" "" y n || true
+check "10c" "the suffix itself can be chosen and is written" \
+  'seat_block "$R" looper | grep -qx "model = \"gemini-4-neon-high\" # inline note" && seat_block "$R" looper | grep -qx "effort = \"high\""'
+R=$(new_repo ienter)
+"$ROOT/bin/stampede" models "$R" --yes --seat looper=agy:gemini-4-neon-high:high </dev/null >/dev/null 2>&1
+wiz "$R" "" 1 "" y "" "" "" y n || true
+check "10d" "Enter drops a current effort that the newly chosen id contradicts" \
+  'seat_block "$R" looper | grep -qx "model = \"gemini-4-neon-low\" # inline note" && ! seat_block "$R" looper | grep -q "^effort = "'
+R=$(new_repo ityped)
+wiz "$R" "" my-typed-id-low y 4 y "" "" "" y n || true
+check "10e" "a typed id with a suffix gets the same Effort restriction" \
+  'seat_block "$R" looper | grep -q "^model = \"my-typed-id-low\"" && ! seat_block "$R" looper | grep -q "^effort = "'
+
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 (( FAIL == 0 ))
