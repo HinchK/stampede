@@ -90,7 +90,7 @@ EOF
 out=$(providers_seats_from_config "$SCRATCH/swarm.config.toml")
 [[ "$(printf '%s\n' "$out" | head -1)" == "alpha|claude|1|alpha" ]] \
   && ok "seat row shape: key|kind|enabled|name" || bad "row1: $out"
-printf '%s\n' "$out" | grep -q '^beta|pi|0|beta$' && ok "disabled seat enumerated as 0" || bad "beta row"
+grep -q '^beta|pi|0|beta$' <<<"$out" && ok "disabled seat enumerated as 0" || bad "beta row"
 [[ "$(printf '%s\n' "$out" | tail -1)" == "gamma|agy|1|gamma" ]] && ok "declaration order kept" || bad "order: $out"
 
 # [7] missing config fails loudly (python exits non-zero under set -e)
@@ -357,6 +357,62 @@ else
   pin_repo_clean "$JSONC_REPO" "$jsonc_sha" && ok "commented tracked jsonc with another model is refused, untouched" \
     || bad "refusal dirtied: $(git -C "$JSONC_REPO" status --porcelain)"
 fi
+
+# [12] lean seat profile (#SEATPROF-1): isolated claude worker seats get
+# --setting-sources project,local + Stop hook + CLAUDE_CODE_SUBAGENT_MODEL;
+# root claude, agy, and opencode are unchanged; STAMPEDE_SEAT_PROFILE=full
+# restores the legacy Stop-hook-only list.
+PROF_ROOT="$SCRATCH/prof-repo"
+PROF_WT="$PROF_ROOT/.herdr-swarm/worktrees/arch-1"
+PROF_WT_OC="$PROF_ROOT/.herdr-swarm/worktrees/arch-2"
+mkdir -p "$PROF_WT" "$PROF_WT_OC"
+
+: > "$HERDR_STUB_CALLS"
+providers_start_agent arch-1 claude p5 sonnet "$PROF_WT" high >/dev/null 2>&1
+lean_call=$(grep 'agent start arch-1' "$HERDR_STUB_CALLS" | tail -n 1)
+[[ "$lean_call" == *"-- --model sonnet --effort high --setting-sources project,local --settings "* ]] \
+  && ok "isolated claude seat receives lean profile args after model/effort" \
+  || bad "isolated claude lean args: $lean_call"
+[[ "$lean_call" != *"--disable-slash-commands"* ]] \
+  && ok "lean profile omits --disable-slash-commands (/clear and /compact preserved)" \
+  || bad "unexpected --disable-slash-commands: $lean_call"
+lean_settings="${lean_call#*--settings }"
+jq -e '.hooks.Stop[0].hooks[0].command | test("stop-anchor.sh")' <<<"$lean_settings" >/dev/null \
+  && jq -e '.env.CLAUDE_CODE_SUBAGENT_MODEL == "haiku"' <<<"$lean_settings" >/dev/null \
+  && ok "isolated claude --settings carries Stop hook and subagent model" \
+  || bad "isolated claude --settings: $lean_settings"
+
+: > "$HERDR_STUB_CALLS"
+providers_start_agent pm claude p2 opus "$PROF_ROOT" >/dev/null 2>&1
+root_call=$(grep 'agent start pm' "$HERDR_STUB_CALLS" | tail -n 1)
+[[ "$root_call" == "agent start pm --kind claude --pane p2 -- --model opus" ]] \
+  && ok "root claude seat (pm) gets no lean profile args" \
+  || bad "root claude args: $root_call"
+
+: > "$HERDR_STUB_CALLS"
+providers_start_agent arch-1 agy p5 "" "$PROF_WT" >/dev/null 2>&1
+agy_call=$(grep 'agent start arch-1' "$HERDR_STUB_CALLS" | tail -n 1)
+[[ "$agy_call" == "agent start arch-1 --kind agy --pane p5" ]] \
+  && ok "isolated agy seat is unchanged (no claude lean flags)" \
+  || bad "isolated agy args: $agy_call"
+
+: > "$HERDR_STUB_CALLS"
+providers_start_agent arch-2 opencode p6 auto "$PROF_WT_OC" >/dev/null 2>&1
+oc_call=$(grep 'agent start arch-2' "$HERDR_STUB_CALLS" | tail -n 1)
+[[ "$oc_call" == "agent start arch-2 --kind opencode --pane p6" ]] \
+  && ok "isolated opencode seat is unchanged (no claude lean flags)" \
+  || bad "isolated opencode args: $oc_call"
+
+: > "$HERDR_STUB_CALLS"
+STAMPEDE_SEAT_PROFILE=full providers_start_agent arch-1 claude p5 sonnet "$PROF_WT" >/dev/null 2>&1
+full_call=$(grep 'agent start arch-1' "$HERDR_STUB_CALLS" | tail -n 1)
+[[ "$full_call" == *"-- --model sonnet --settings "* && "$full_call" != *"--setting-sources"* ]] \
+  && ok "STAMPEDE_SEAT_PROFILE=full omits --setting-sources and restores Stop-hook-only args" \
+  || bad "full override args: $full_call"
+full_settings="${full_call#*--settings }"
+jq -e '(.hooks.Stop[0].hooks[0].command | test("stop-anchor.sh")) and (.env == null)' <<<"$full_settings" >/dev/null \
+  && ok "STAMPEDE_SEAT_PROFILE=full --settings has Stop hook and no subagent env override" \
+  || bad "full override --settings: $full_settings"
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]]
