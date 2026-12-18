@@ -283,6 +283,17 @@ check "project-local doctor config → rc 0" 0 "$rc"
 [[ "$out" == *"/project/swarm.config.toml)"* ]] \
   && ok "doctor names target config" || bad "doctor ignored target config: $out"
 
+# [12] gate parity (CI-PARITY-2): a TEST_CMD that skips a tool the repo's CI
+# runs shows a gate-parity warning, and the warning never fails doctor.
+mkdir -p "$SCRATCH/project/.herdr-swarm" "$SCRATCH/project/.github/workflows"
+printf 'TEST_CMD="uv run pytest -q"\n' > "$SCRATCH/project/.herdr-swarm/profile.env"
+printf 'jobs:\n  t:\n    steps:\n      - run: uv run ruff check .\n      - run: uv run pytest -q\n' \
+  > "$SCRATCH/project/.github/workflows/ci.yml"
+out=$("$REPO_ROOT/bin/stampede" doctor "$SCRATCH/project" 2>&1); rc=$?
+check "gate-parity warning keeps doctor rc 0" 0 "$rc"
+[[ "$out" == *"gate-parity"*"CI runs ruff that the Suite Gate"* ]] \
+  && ok "doctor shows the gate-parity row" || bad "no gate-parity row: $out"
+
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 # shellcheck disable=SC2034  # read by suite_guard_wrap when the EXIT trap fires
 SUITE_DONE=1

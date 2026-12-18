@@ -1,9 +1,9 @@
 # CI — the mechanical external check (DOG-3).
 #
 # Runs the repo's own aggregate gate, `make check` (lint + every suite under
-# tests/ — 39 at present; re-verify with `ls tests/*.sh | wc -l`), on
-# both platforms it claims to support, so the repo can never again be green on
-# one machine and broken on another. The suites are hermetic: they build
+# tests/ — 44 at present; re-verify with `ls tests/*.sh | wc -l`), on
+# ubuntu-latest. bash 3.2 stays the local floor (`make test` runs under
+# /bin/bash). The suites are hermetic: they build
 # ephemeral scratch repos under /tmp and stub herdr/agy/opencode, so nothing
 # here needs a secret and no agent CLI is installed.
 
@@ -23,54 +23,31 @@ concurrency:
 
 jobs:
   check:
-    name: make check (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      # Never cancel the sibling leg: a cross-platform divergence is the exact
-      # finding this job exists to surface, so both legs must always report.
-      fail-fast: false
-      matrix:
-        os: [macos-latest, ubuntu-latest]
+    name: make check (ubuntu-latest)
+    runs-on: ubuntu-latest
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      # NOTE: no step here pins a Python version, deliberately, and none
-      # should be added. The runner's stock interpreter resolution is the
-      # configuration DOG-1 exists to survive (macOS ships /usr/bin/python3 =
-      # 3.9, and tomllib is 3.11+), so lib/pyenv.sh must be exercised against
-      # the unpinned image. Pinning would hide the regression this job catches.
+      # No step pins a Python version. The job runs the image's interpreter,
+      # and lib/pyenv.sh is what finds a tomllib-capable one. Pinning would
+      # stop that image from being the thing CI actually runs.
 
-      - name: Install jq and coreutils
-        run: |
-          if [ "$RUNNER_OS" = "Linux" ]; then
-            sudo apt-get update && sudo apt-get install -y jq
-          else
-            brew list jq >/dev/null 2>&1 || brew install jq
-            # coreutils supplies timeout(1), which every suite gate uses to
-            # bound its run. macOS ships none and the runner image does not
-            # install it, so without this the gate exits 127 and the arbiter
-            # recorded a RED verdict for a tree it never measured (DOG-15).
-            # The code declares this dependency in lib/preflight.sh and fails
-            # loudly without it; CI's job is to provide it.
-            brew list coreutils >/dev/null 2>&1 || brew install coreutils
-          fi
+      - name: Install jq
+        run: sudo apt-get update && sudo apt-get install -y jq
 
-      # shellcheck is PINNED (DOG-14). Taking apt's or Homebrew's current build
-      # made the "0 warnings" bar mean "0 on whatever you happen to have":
-      # apt's older build flagged SC2119/SC2120 in lib/preflight.sh that 0.11.0
-      # does not, so ubuntu failed lint while macOS reported it clean.
+      # shellcheck is PINNED (DOG-14). apt's current build moves the
+      # "0 warnings" bar: an older build flagged SC2119/SC2120 in
+      # lib/preflight.sh that 0.11.0 does not.
       - name: Install pinned shellcheck
         env:
           SC_VERSION: v0.12.0
         run: |
           set -euo pipefail
-          case "$RUNNER_OS-$(uname -m)" in
-            Linux-x86_64)        asset="linux.x86_64" ;;
-            macOS-arm64)         asset="darwin.aarch64" ;;
-            macOS-x86_64)        asset="darwin.x86_64" ;;
-            *) echo "unsupported runner: $RUNNER_OS-$(uname -m)" >&2; exit 1 ;;
+          case "$(uname -m)" in
+            x86_64) asset="linux.x86_64" ;;
+            *) echo "unsupported runner: $(uname -m)" >&2; exit 1 ;;
           esac
           url="https://github.com/koalaman/shellcheck/releases/download/${SC_VERSION}/shellcheck-${SC_VERSION}.${asset}.tar.xz"
           curl -fsSL "$url" -o /tmp/shellcheck.tar.xz

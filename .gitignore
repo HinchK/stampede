@@ -1,6 +1,9 @@
 # Local swarm state (per-project rendered briefs, profiles, ledgers)
 .herdr-swarm/
 
+# Linked worktrees for agent sessions
+.worktrees/
+
 # Python artifacts
 __pycache__/
 *.pyc
