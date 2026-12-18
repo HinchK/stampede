@@ -6,6 +6,10 @@
 # durable state file plus the directive stream a caller would execute.
 
 set -u
+
+# shellcheck disable=SC1091  # shared abort sentinel (VERDICT-4)
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/helpers/suite-guard.sh"
+SUITE_DONE=0
 PASS=0; FAIL=0
 ok()  { PASS=$((PASS+1)); printf '  ✓ %s\n' "$1"; }
 bad() { FAIL=$((FAIL+1)); printf '  ✗ %s\n' "$1"; }
@@ -15,7 +19,7 @@ directive() { # OUTPUT LABEL DIRECTIVE — assert OUTPUT contains the directive 
 
 REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 SCRATCH=$(mktemp -d /tmp/stampede-revloop.XXXXXX)
-trap 'rm -rf "$SCRATCH"' EXIT
+trap 'suite_guard_wrap rm -rf "$SCRATCH"' EXIT
 SD="$SCRATCH/.herdr-swarm"
 
 # shellcheck disable=SC1091
@@ -290,4 +294,6 @@ out=$(review_verdict "$T" "$A1" PASS "$SCRATCH/norepo/.herdr-swarm") && rc=0 || 
 [[ "$rc" == 0 ]] && ok "12f no-repo fake-sha path unchanged (raw equality)" || bad "12f rc=$rc out=$out"
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
+# shellcheck disable=SC2034  # read by suite_guard_wrap when the EXIT trap fires
+SUITE_DONE=1
 [[ "$FAIL" -eq 0 ]]

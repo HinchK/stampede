@@ -6,6 +6,10 @@
 # shellcheck disable=SC2034  # vars are consumed inside those eval strings
 set -euo pipefail
 
+# shellcheck disable=SC1091  # shared abort sentinel (VERDICT-4)
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/helpers/suite-guard.sh"
+SUITE_DONE=0
+
 # GATE-1 hygiene: $HERDR_PANE_ID is exported into every Herdr-managed pane
 # (agent seats AND the supervisor's gate pane), and arbiter_promote now
 # refuses when it finds a live agent in the calling pane. The suite is
@@ -24,7 +28,7 @@ PASS=0
 FAIL=0
 
 cleanup() { rm -rf "$TEST_DIR"; }
-trap cleanup EXIT
+trap 'suite_guard_wrap cleanup' EXIT
 
 ok()   { printf '  ✓ %s\n' "$1"; PASS=$((PASS + 1)); }
 bad()  { printf '  ✗ %s\n' "$1"; FAIL=$((FAIL + 1)); }
@@ -47,6 +51,7 @@ source "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/lib/arbiter.sh"
 # blame the arbiter for a missing binary (DOG-15).
 if ! resolve_gate_timeout; then
   printf 'test_arbiter: cannot run — no runnable timeout(1) and no Python for lib/gate_timeout.py (remedy above)\n' >&2
+  SUITE_DONE=1
   exit 1
 fi
 
@@ -340,16 +345,22 @@ check "inconclusive attempts created no worker handback or green verdict" \
 
 # A script invoked through sh can also be missing. dash returns 2 here, so
 # check the runner diagnostic rather than treating every suite exit 2 as red.
+# It is also the third UNDETERMINED result in a row for this record
+# (GATE-TIMEOUT-1): the drain sets it aside as `escalated` instead of letting
+# it head the queue forever.
 MISSING_SCRIPT_ERR=$(TEST_CMD='sh ./missing-test-script' arbiter_drain 2>&1 >/dev/null)
-check "missing shell script leaves the same candidate queued" \
-  '[[ "$MISSING_SCRIPT_ERR" == *"UNDETERMINED"* ]] &&
-   jq -es "any(.[]; .ticket == \"208\" and .status == \"queued\" and .gate.result == \"undetermined\" and (.gate.exit_code == 127 or .gate.exit_code == 2))" "$Q" >/dev/null &&
+check "third UNDETERMINED result in a row sets the record aside as escalated, with its evidence" \
+  '[[ "$MISSING_SCRIPT_ERR" == *"ESCALATED to the human"* ]] &&
+   jq -es "any(.[]; .ticket == \"208\" and .status == \"escalated\" and .undetermined_streak == 3 and .gate.result == \"undetermined\" and (.gate.exit_code == 127 or .gate.exit_code == 2))" "$Q" >/dev/null &&
    [[ $(git -C "$REPO" rev-parse "$IREF") == "$REF_PRE_UNGATED" ]]'
 
+# The way back is a plain enqueue: it files a fresh queued record for the
+# same (ticket, sha), and that record gates normally.
+arbiter_enqueue 208 seat-e "$SHA_E"
 arbiter_drain 2>/dev/null
 ck 208 integrated "same candidate integrates when the test command is restored"
 check "successful retry clears the queued gate failure" \
-  'jq -es "any(.[]; .ticket == \"208\" and .status == \"integrated\" and .gate == null)" "$Q" >/dev/null &&
+  'jq -es "any(.[]; .ticket == \"208\" and .status == \"integrated\" and .gate == null and .undetermined_streak == null)" "$Q" >/dev/null &&
    git -C "$REPO" merge-base --is-ancestor "$SHA_E" "$IREF"'
 check "a retry preserves the earlier red gate log and files new green evidence" \
   'old_log=$(jq -rs "map(select(.ticket == \"208\" and .status == \"integration_red\")) | last | .gate.log" "$Q") &&
@@ -664,21 +675,83 @@ git -C "$REPO" worktree add -q --detach "$TEST_DIR/wk" "swarm/ptest/seat-k"
 printf 'kilo\n' > "$TEST_DIR/wk/kilo.txt"
 SHA_K=$(commit_at "$TEST_DIR/wk" "seat-k work")
 arbiter_enqueue 213 seat-k "$SHA_K" >/dev/null 2>&1
-# spawn a real drain process whose gate sleeps, so it holds arbiter.lock
-TEST_CMD="sleep 5" bash "$ARB_LIB" drain >>"$TEST_DIR/drain-killed.log" 2>&1 &
+# spawn a real drain process whose gate sleeps, so it holds arbiter.lock.
+# VERDICT-4: the kill must end the drain's whole process GROUP. A bare
+# `kill -9 $pid` leaves the gate child (the runner + sh running TEST_CMD)
+# alive and reparented; on 2026-12-08 that orphan was still running when
+# arbiter_enqueue_and_drain recovered the lock and the 213 assertion below
+# failed once on Ubuntu (passed on the re-run) — the flake this closes.
+# set -m makes the drain its own process-group leader; the gate records
+# its pid so the kill is observable; the group's stderr redirect swallows
+# bash's "Killed" job notice.
+_drain_tree_kill() { # PID [GATE_PID_FILE] — SIGKILL the drain's whole tree (VERDICT-4)
+  # Two groups: the drain's own (set -m made it a leader), and the gate
+  # tree's — GNU timeout, the gate runner (lib/common.sh gate_exec), makes
+  # itself a NEW process-group leader for the command it bounds, so the
+  # gate is never inside the drain's group (probed 2026-12-09: drain pgid
+  # 5907, gate pgid 5962). Killing only the drain pid — the old shape —
+  # left the gate alive and reparented, racing the recovering drain.
+  local gate_pid="" gate_pgid=""
+  if [[ -n "${2:-}" && -s "$2" ]]; then
+    gate_pid=$(cat "$2" 2>/dev/null || true)
+    [[ -n "$gate_pid" ]] && gate_pgid=$(ps -o pgid= -p "$gate_pid" 2>/dev/null | tr -d '[:space:]')
+  fi
+  kill -9 -- "-$1" 2>/dev/null || true
+  [[ -n "$gate_pgid" ]] && kill -9 -- "-$gate_pgid" 2>/dev/null || true
+  return 0
+}
+GATE_PID_FILE="$TEST_DIR/drain-gate.pid"
+set -m
+TEST_CMD="echo \$\$ > '$GATE_PID_FILE'; sleep 5" bash "$ARB_LIB" drain >>"$TEST_DIR/drain-killed.log" 2>&1 &
 KILLED_PID=$!
+set +m
 n=0
 until [[ -f "$REPO/.herdr-swarm/arbiter.lock/pid" ]] || (( n >= 50 )); do sleep 0.1; n=$((n + 1)); done
 check "separate-process drain records its OWN pid in the lock" \
   '[[ "$(cat "$REPO/.herdr-swarm/arbiter.lock/pid" 2>/dev/null)" == "$KILLED_PID" ]]'
-kill -9 "$KILLED_PID" 2>/dev/null || true
-wait "$KILLED_PID" 2>/dev/null || true
+# the gate child must EXIST before the kill, or the check below is vacuous
+n=0
+until [[ -s "$GATE_PID_FILE" ]] || (( n >= 50 )); do sleep 0.1; n=$((n + 1)); done
+{ _drain_tree_kill "$KILLED_PID" "$GATE_PID_FILE"; wait "$KILLED_PID" 2>/dev/null || true; } 2>/dev/null
+check "the killed drain's gate child died with it (both process groups, VERDICT-4)" \
+  '! kill -0 "$(cat "$GATE_PID_FILE" 2>/dev/null)" 2>/dev/null'
 check "killed drain leaves the lock behind (stale holder)" \
   '[[ -d "$REPO/.herdr-swarm/arbiter.lock" ]]'
 arbiter_enqueue_and_drain 213 seat-k "$SHA_K" 2>/dev/null
 ck 213 integrated "stale lock evicted — killed drain does not block later drains"
 check "recovering drain acquires and releases the lock cleanly" \
   '[[ ! -d "$REPO/.herdr-swarm/arbiter.lock" ]]'
+
+# ── 11b. seeded pair (VERDICT-4): the tree kill is the whole fix ───────────
+# Same shape as the drain above: a parent shell with a live child it waits
+# on (the trailing true keeps the parent from exec-ing into the child, so
+# the pid file records the child, not the job). Killed through the same
+# function. Seeded back to the OLD shape — a bare pid kill, no groups —
+# the child survives, reparented: the orphaned gate child of the
+# 2026-12-08 race. One sed, two substitutions: the drain-group kill
+# becomes the pid kill, and the gate-group kill becomes a no-op.
+pair_tree_kill_body='
+set -m
+bash -c "sh -c '\''echo \$\$ > '"$TEST_DIR"'/pair-gate.pid; sleep 5'\''; true" & KP=$!
+set +m
+sleep 0.4
+_drain_tree_kill "$KP" "'$TEST_DIR'/pair-gate.pid"
+wait "$KP" 2>/dev/null || true
+sleep 0.2
+! kill -0 "$(cat "'$TEST_DIR'"/pair-gate.pid 2>/dev/null)" 2>/dev/null
+'
+if eval "$pair_tree_kill_body" >/dev/null 2>&1; then
+  ok "11b healthy: the tree kill ends the child with the parent"
+else
+  bad "11b healthy: the miniature kill-tree scenario failed"
+fi
+if with_seeded_defect _drain_tree_kill \
+  's#kill -9 -- "-$1"#kill -9 "$1"#; s#kill -9 -- "-$gate_pgid"#true#' \
+  "$pair_tree_kill_body"; then
+  ok "11b seeded: the old bare pid kill leaves the child alive — it loses the race (teeth proven)"
+else
+  bad "11b seeded: the old-shape seed changed nothing or the child died anyway"
+fi
 
 # ── 10. fail-closed integration ref + canonical slug (ARB-SLUG-1) ──────────
 # A slug that resolves to a missing integration ref (wrong source, typo, or
@@ -1005,6 +1078,294 @@ rm -f "$REPO/.herdr-swarm/profile.env"
 
 export PATH="$G22_REAL_PATH"
 
+# ── 23. GATE-TIMEOUT-1: the gate budget is a project setting ───────────────
+# [gate] suite_timeout_s in swarm.config.toml, exported by lib/config.sh as
+# CONFIG_GATE_SUITE_TIMEOUT_S and read by the supervisor. The supervisor's own
+# SUITE_TIMEOUT_S still wins, 300 stays the default, and the knob is named
+# apart from [headless] worker_timeout_s (a whole worker turn, not one test run).
+ARB_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+GT_CFG_ERR="$TEST_DIR/gt-cfg.err"
+gt_cfg() { # TOML → the export block lib/config.sh prints; its stderr in $GT_CFG_ERR
+  ( unset CONFIG_GATE_SUITE_TIMEOUT_S; bash "$ARB_ROOT/lib/config.sh" dump gt "$1" ) 2>"$GT_CFG_ERR"
+}
+# Each block is captured to a file before it is asserted on: `cmd | grep -q`
+# races under pipefail (SC2337) — grep exits at the match and can SIGPIPE
+# the writer.
+GT_BLOCK="$TEST_DIR/gt-export-block.txt"
+gt_binds() { grep -qx "export CONFIG_GATE_SUITE_TIMEOUT_S=$1" "$GT_BLOCK"; }
+gt_shows() { grep CONFIG_GATE_ "$GT_BLOCK" || printf 'nothing'; }   # what a failed assertion saw
+printf '[swarm]\nname = "x"\n' > "$TEST_DIR/gt-nogate.toml"
+printf '[swarm]\nname = "x"\n[gate]\nsuite_timeout_s = 900\n' > "$TEST_DIR/gt-gate.toml"
+printf '[gate]\nsuite_timeout_s = 0\n' > "$TEST_DIR/gt-zero.toml"
+printf '[gate]\nsuite_timeout_s = "900"\n' > "$TEST_DIR/gt-string.toml"
+printf '[gate]\nsuite_timeout_s = 900\n[headless]\nworker_timeout_s = 600\n' > "$TEST_DIR/gt-apart.toml"
+
+gt_cfg "$TEST_DIR/gt-nogate.toml" > "$GT_BLOCK" && gt_binds 300 \
+  && ok "23a no [gate] table: the exported budget is the unchanged default, 300" \
+  || bad "23a no [gate] table: wanted CONFIG_GATE_SUITE_TIMEOUT_S=300, got: $(gt_shows)"
+gt_cfg "$TEST_DIR/gt-gate.toml" > "$GT_BLOCK" && gt_binds 900 \
+  && ok "23b [gate] suite_timeout_s = 900 is exported by lib/config.sh" \
+  || bad "23b [gate] suite_timeout_s = 900: got: $(gt_shows)"
+if gt_cfg "$TEST_DIR/gt-zero.toml" >/dev/null; then bad "23c suite_timeout_s = 0 must fail closed at binding time"; else ok "23c suite_timeout_s = 0 fails closed at binding time"; fi
+check "23d the refusal names the key" 'grep -q "gate.suite_timeout_s must be an integer" "$GT_CFG_ERR"'
+if gt_cfg "$TEST_DIR/gt-string.toml" >/dev/null; then bad "23e a truthy string must fail closed"; else ok "23e suite_timeout_s = \"900\" (a string) fails closed"; fi
+check "23f that refusal names the key too" 'grep -q "gate.suite_timeout_s must be an integer" "$GT_CFG_ERR"'
+(
+  export CONFIG_GATE_SUITE_TIMEOUT_S=120
+  eval "$(bash "$ARB_ROOT/lib/config.sh" dump gt "$TEST_DIR/gt-gate.toml")"
+  [[ "$CONFIG_GATE_SUITE_TIMEOUT_S" == 120 ]]
+) && ok "23g a CONFIG_GATE_SUITE_TIMEOUT_S already in the environment survives the dump (HL-CFG-1 hierarchy)" \
+  || bad "23g the dump clobbered a preset CONFIG_GATE_SUITE_TIMEOUT_S"
+gt_cfg "$ARB_ROOT/swarm.config.toml" > "$GT_BLOCK" && gt_binds 300 \
+  && ok "23h the shipped swarm.config.toml binds the unchanged default, 300" \
+  || bad "23h shipped config: got: $(gt_shows)"
+check "23i and names the knob explicitly, where an operator looks" \
+  'grep -qE "^\[gate\]$" "$ARB_ROOT/swarm.config.toml" && grep -qE "^suite_timeout_s = 300$" "$ARB_ROOT/swarm.config.toml"'
+gt_cfg "$TEST_DIR/gt-apart.toml" > "$GT_BLOCK" && grep -qx "export CONFIG_HEADLESS_WORKER_TIMEOUT_S=600" "$GT_BLOCK" \
+  && gt_binds 900 \
+  && ok "23j named apart from [headless] worker_timeout_s: the two budgets bind independently" \
+  || bad "23j the gate budget and the worker-turn budget are not kept apart: $(gt_shows)"
+
+# The supervisor is sourced the way tests/test_autopilot.sh and
+# tests/test_partition.sh source it. `set -- status` comes first on purpose: a
+# sourced script reads the CALLER's positional parameters, and inside this
+# helper `${1:-watch}` would start the real poll loop.
+GT_SUP="$TEST_DIR/gt-sup"
+mkdir -p "$GT_SUP/.herdr-swarm"
+git init -q -b main "$GT_SUP"
+git -C "$GT_SUP" -c user.name=T -c user.email=t@e commit -q --allow-empty -m base
+printf 'REPO=""\nREPO_LOCAL_ONLY=1\nTEST_CMD="git --version"\n' > "$GT_SUP/.herdr-swarm/profile.env"
+gt_sup_bind() { # CONFIG ENV-ASSIGNMENTS → "SUITE_TIMEOUT_S<TAB>ARB_TIMEOUT_S" as the supervisor binds them
+  (
+    cp "$1" "$GT_SUP/swarm.config.toml"
+    # nothing inherited: each case states its whole environment in "$2"
+    unset SUITE_TIMEOUT_S CONFIG_GATE_SUITE_TIMEOUT_S STAMPEDE_CONFIG_FILE
+    eval "$2"
+    export REPO_DIR="$GT_SUP" STATE_DIR="$GT_SUP/.herdr-swarm"
+    set -- status
+    source "$ARB_ROOT/loop-bot-herd.sh" >/dev/null 2>&1
+    _arb_cfg
+    printf '%s\t%s\n' "${SUITE_TIMEOUT_S:-<unset>}" "${ARB_TIMEOUT_S:-<unset>}"
+  )
+}
+gt_got=$(gt_sup_bind "$TEST_DIR/gt-gate.toml" ':')
+if [[ "$gt_got" == $'900\t900' ]]; then
+  ok "23k the supervisor reads [gate] suite_timeout_s: 900 is its SUITE_TIMEOUT_S and the arbiter's budget"
+else bad "23k supervisor over a 900 config: wanted 900/900, got $(printf '%q' "$gt_got")"; fi
+gt_got=$(gt_sup_bind "$TEST_DIR/gt-gate.toml" 'export SUITE_TIMEOUT_S=1200')
+if [[ "$gt_got" == $'1200\t1200' ]]; then
+  ok "23l SUITE_TIMEOUT_S in the supervisor's environment still wins over the config (1200 over 900)"
+else bad "23l env override: wanted 1200/1200, got $(printf '%q' "$gt_got")"; fi
+gt_got=$(gt_sup_bind "$TEST_DIR/gt-nogate.toml" ':')
+if [[ "$gt_got" == $'300\t300' ]]; then
+  ok "23m no [gate] table and nothing in the environment: the supervisor's budget is the unchanged 300"
+else bad "23m defaults: wanted 300/300, got $(printf '%q' "$gt_got")"; fi
+
+# A drain that never saw the supervisor's variable. `stampede arbiter drain`
+# evals the config and then runs `bash lib/arbiter.sh drain`, so the arbiter
+# reads the exported binding itself; SUITE_TIMEOUT_S still wins over it.
+GT23="$TEST_DIR/gt23-state"
+mkdir -p "$GT23"
+git -C "$REPO" worktree add -q --detach "$TEST_DIR/wgt23" "$IREF"
+printf 'gt23-a\n' > "$TEST_DIR/wgt23/gt23-a.txt"
+SHA_23A=$(commit_at "$TEST_DIR/wgt23" "gt23: first fast candidate")
+printf 'gt23-b\n' > "$TEST_DIR/wgt23/gt23-b.txt"
+SHA_23B=$(commit_at "$TEST_DIR/wgt23" "gt23: second fast candidate")
+STATE_DIR="$GT23" arbiter_enqueue 255 seat-gt "$SHA_23A" >/dev/null
+GT23_ERR=$( ( unset SUITE_TIMEOUT_S; export CONFIG_GATE_SUITE_TIMEOUT_S=7 STATE_DIR="$GT23"; bash "$ARB_LIB" drain ) 2>&1 >/dev/null)
+check "23n a standalone drain announces the config-bound budget with no SUITE_TIMEOUT_S in sight" \
+  '[[ "$GT23_ERR" == *"can take up to 7s"* ]]'
+check "23o and integrates under it" \
+  '[[ "$(jq -r -s "map(select((.ticket|tostring) == \"255\")) | .[-1].status" "$GT23/integration.jsonl")" == integrated ]]'
+STATE_DIR="$GT23" arbiter_enqueue 256 seat-gt "$SHA_23B" >/dev/null
+GT23_ERR=$( ( export SUITE_TIMEOUT_S=30 CONFIG_GATE_SUITE_TIMEOUT_S=7 STATE_DIR="$GT23"; bash "$ARB_LIB" drain ) 2>&1 >/dev/null)
+check "23p SUITE_TIMEOUT_S wins over the binding in a standalone drain too" \
+  '[[ "$GT23_ERR" == *"can take up to 30s"* ]]'
+
+# The production path, composed: autopilot's drain is a separate process that
+# gets the supervisor's resolved SUITE_TIMEOUT_S handed to it explicitly
+# (PROVE-7). This is the path a wedged record actually takes.
+printf '[swarm]\nname = "x"\n[gate]\nsuite_timeout_s = 7\n' > "$TEST_DIR/gt-spawn.toml"
+cp "$TEST_DIR/gt-spawn.toml" "$GT_SUP/swarm.config.toml"
+GT_SUP_SHA=$(git -C "$GT_SUP" rev-parse HEAD)
+git -C "$GT_SUP" update-ref refs/heads/swarm/x/integration "$GT_SUP_SHA"
+printf '{"ts":1,"ticket":"263","seat":"seat-x","sha":"%s","status":"queued"}\n' "$GT_SUP_SHA" > "$GT_SUP/.herdr-swarm/integration.jsonl"
+(
+  unset SUITE_TIMEOUT_S CONFIG_GATE_SUITE_TIMEOUT_S STAMPEDE_CONFIG_FILE
+  export REPO_DIR="$GT_SUP" STATE_DIR="$GT_SUP/.herdr-swarm"
+  set -- status
+  source "$ARB_ROOT/loop-bot-herd.sh" >/dev/null 2>&1
+  arbiter_auto_drain >/dev/null 2>&1
+  wait   # the drain is a background child of this subshell
+)
+check "23q the drain autopilot spawns — a separate process — gates with the config-bound budget" \
+  'grep -q "gating #263 .*can take up to 7s\$" "$GT_SUP/.herdr-swarm/gate-logs/arbiter-drain.log"'
+check "23r and integrates the record under it" \
+  'jq -es "any(.[]; (.ticket|tostring) == \"263\" and .status == \"integrated\")" "$GT_SUP/.herdr-swarm/integration.jsonl" >/dev/null'
+
+# ── 24. GATE-TIMEOUT-1: UNDETERMINED at the ceiling → escalated, queue moves ─
+# One record whose gate cannot decide used to head the queue forever: every
+# pass gated it, got UNDETERMINED, and stopped there. Each result is now
+# counted on the record; at ARBITER_MAX_UNDETERMINED (default 3) in a row the
+# record is set aside as `escalated`, the human is told why and what to do,
+# and the drain continues with the records behind it — in that same pass and
+# in every later one, until someone enqueues the candidate again.
+GT="$TEST_DIR/gt-state"
+mkdir -p "$GT"
+gt_last() { # TICKET [FIELD] → the ticket's last row's status, or one field of it ("none" when absent)
+  if [[ -n "${2:-}" ]]; then
+    jq -r -s --arg t "$1" --arg f "$2" 'map(select((.ticket|tostring) == $t)) | .[-1] | .[$f] // "none"' "$GT/integration.jsonl"
+  else
+    jq -r -s --arg t "$1" 'map(select((.ticket|tostring) == $t)) | .[-1].status // "none"' "$GT/integration.jsonl"
+  fi
+}
+gt_gate_logs() { ls "$GT"/gate-logs/arbiter-"$1"-* 2>/dev/null | wc -l | tr -d ' '; }
+gt_in_ref() { git -C "$REPO" merge-base --is-ancestor "$1" "$IREF"; }
+
+git -C "$REPO" worktree add -q --detach "$TEST_DIR/wgts" "$IREF"
+printf '#!/bin/sh\nsleep 3\n' > "$TEST_DIR/wgts/check.sh"
+SHA_GT_SLOW=$(commit_at "$TEST_DIR/wgts" "gt: a suite that outruns a 1s budget")
+git -C "$REPO" worktree add -q --detach "$TEST_DIR/wgtf" "$IREF"
+printf 'independent\n' > "$TEST_DIR/wgtf/gt-independent.txt"
+SHA_GT_FAST=$(commit_at "$TEST_DIR/wgtf" "gt: independent work queued behind the slow record")
+STATE_DIR="$GT" arbiter_enqueue 260 seat-gt "$SHA_GT_SLOW" >/dev/null
+sleep 1   # a later ts: 260 must sort ahead of 261
+STATE_DIR="$GT" arbiter_enqueue 261 seat-gt "$SHA_GT_FAST" >/dev/null
+
+GT_ERR1=$(SUITE_TIMEOUT_S=1 STATE_DIR="$GT" arbiter_drain 2>&1 >/dev/null)
+if [[ "$(gt_last 260)" == queued && "$(gt_last 260 undetermined_streak)" == 1 ]]; then
+  ok "24a first UNDETERMINED result: still queued, the streak counts 1"
+else bad "24a first result: wanted queued / streak 1, got $(gt_last 260) / $(gt_last 260 undetermined_streak)"; fi
+check "24b the log says how close the record is to the ceiling" \
+  '[[ "$GT_ERR1" == *"UNDETERMINED"* && "$GT_ERR1" == *"undetermined 1 of 3 in a row"* ]]'
+check "24c below the ceiling the pass still stops here (unchanged): 261 waits" \
+  '[[ "$(gt_last 261)" == queued ]]'
+GT_ERR2=$(SUITE_TIMEOUT_S=1 STATE_DIR="$GT" arbiter_drain 2>&1 >/dev/null)
+check "24d second result in a row: streak 2, still queued" \
+  '[[ "$(gt_last 260)" == queued && "$(gt_last 260 undetermined_streak)" == 2 && "$GT_ERR2" == *"undetermined 2 of 3 in a row"* ]]'
+check "24e and the record behind it is still waiting" \
+  '[[ "$(gt_last 261)" == queued ]]'
+
+# The third pass runs on the config binding alone — the way a `stampede
+# arbiter drain` arrives — so the budget the message quotes is the one the
+# project configured, not a number remembered from somewhere else.
+GT_ERR3=$( ( unset SUITE_TIMEOUT_S; export CONFIG_GATE_SUITE_TIMEOUT_S=1 STATE_DIR="$GT"; arbiter_drain ) 2>&1 >/dev/null)
+check "24f third result in a row: the record is set aside as escalated" \
+  '[[ "$(gt_last 260)" == escalated && "$(gt_last 260 undetermined_streak)" == 3 ]]'
+check "24g the escalation keeps the result and the budget that produced it" \
+  'jq -e ".exit_code == 124 and .reason == \"test suite timed out after 1s\"" <<<"$(gt_last 260 gate)" >/dev/null'
+check "24h it says the budget is too small, names both ways to raise it, and prints the way back" \
+  '[[ "$GT_ERR3" == *"ESCALATED to the human"* && "$GT_ERR3" == *"budget is too small"* &&
+     "$GT_ERR3" == *"[gate] suite_timeout_s"* && "$GT_ERR3" == *"SUITE_TIMEOUT_S"* &&
+     "$GT_ERR3" == *"bash lib/arbiter.sh enqueue 260 seat-gt $SHA_GT_SLOW"* ]]'
+check "24i the drain moved on in the same pass: the record behind it integrated" \
+  '[[ "$(gt_last 261)" == integrated ]] && gt_in_ref "$SHA_GT_FAST"'
+check "24j and the set-aside candidate itself is not in the integration ref" \
+  '! gt_in_ref "$SHA_GT_SLOW"'
+check "24k the escalation is in the Ops trace, with its streak" \
+  'jq -es "any(.[]; .event_type == \"arbiter.escalated\" and .ticket_num == \"260\" and .payload.undetermined_streak == 3)" "$GT"/traces/*.jsonl >/dev/null'
+check "24l an undetermined gate files no green verdict" \
+  '! jq -es "any(.[]; (.ticket|tostring) == \"260\" and .suite == \"green\")" "$GT/session-verdicts.jsonl" >/dev/null 2>&1'
+check "24m a set-aside record no longer counts as work to drain" \
+  '[[ "$(STATE_DIR="$GT" arbiter_queued_count)" == 0 ]]'
+GT_LOGS=$(gt_gate_logs 260)
+STATE_DIR="$GT" SUITE_TIMEOUT_S=1 arbiter_drain 2>/dev/null
+check "24n later passes leave the set-aside record alone (no new gate run)" \
+  '[[ "$(gt_last 260)" == escalated && "$(gt_gate_logs 260)" == "$GT_LOGS" ]]'
+
+# In the supervisor the drain is a separate process whose stderr only reaches
+# gate-logs/arbiter-drain.log — the file nobody watched while a record went
+# UNDETERMINED on 14 passes running. The queue-watching pass carries the
+# escalation to the Ops pane and the notification channel. There is nothing
+# here for the worker to repair, so no worker is prompted.
+GT_NOTIFY="$TEST_DIR/gt-notify.txt"
+GT_WORKER="$TEST_DIR/gt-worker.txt"
+GT_PASS_OUT="$TEST_DIR/gt-pass.out"
+: > "$GT_NOTIFY"; : > "$GT_WORKER"
+gt_sup_pass() { # → one arbiter_handback_feedback pass of the real supervisor, over the escalated queue
+  (
+    export REPO_DIR="$GT_SUP" STATE_DIR="$GT"
+    set -- status
+    source "$ARB_ROOT/loop-bot-herd.sh" >/dev/null 2>&1
+    _sup_notify() { printf '%s\t%s\n' "$1" "$2" >> "$GT_NOTIFY"; }
+    worker_feedback() { printf '%s\n' "$*" >> "$GT_WORKER"; }
+    arbiter_handback_feedback
+  )
+}
+gt_sup_pass > "$GT_PASS_OUT" 2>&1
+check "24o the supervisor's pass tells the human: the record, the streak, the cause" \
+  'grep -q "#260 @ ${SHA_GT_SLOW:0:7} integration gate undetermined 3x: test suite timed out after 1s" "$GT_PASS_OUT" && grep -q "HUMAN ACTION REQUIRED" "$GT_PASS_OUT"'
+check "24p and the alert goes out on the notification channel, with the remedy" \
+  '[[ $(wc -l < "$GT_NOTIFY" | tr -d " ") == 1 ]] && grep -q "integration gate undetermined" "$GT_NOTIFY" &&
+   grep -q "#260 @ ${SHA_GT_SLOW:0:7}" "$GT_NOTIFY" && grep -q "suite_timeout_s" "$GT_NOTIFY" &&
+   grep -q "bash lib/arbiter.sh enqueue 260 seat-gt $SHA_GT_SLOW" "$GT_NOTIFY"'
+check "24q the worker is not prompted: nothing here is its repair" \
+  '[[ ! -s "$GT_WORKER" ]]'
+gt_sup_pass >> "$GT_PASS_OUT" 2>&1
+check "24r a 30s poll must not re-raise the same escalation forever" \
+  '[[ $(wc -l < "$GT_NOTIFY" | tr -d " ") == 1 && $(grep -c "HUMAN ACTION REQUIRED" "$GT_PASS_OUT") == 1 ]]'
+
+# The way back, as the message prints it: a plain enqueue files a fresh
+# record, and a drain whose budget the suite fits integrates it.
+STATE_DIR="$GT" arbiter_enqueue 260 seat-gt "$SHA_GT_SLOW" >/dev/null
+check "24s enqueueing the candidate again files a fresh queued record, streak unset" \
+  '[[ "$(gt_last 260)" == queued && "$(gt_last 260 undetermined_streak)" == none ]]'
+( unset SUITE_TIMEOUT_S; export CONFIG_GATE_SUITE_TIMEOUT_S=30 STATE_DIR="$GT"; bash "$ARB_LIB" drain ) >/dev/null 2>&1
+check "24t with a budget the suite fits, the requeued candidate integrates" \
+  '[[ "$(gt_last 260)" == integrated && "$(gt_last 260 undetermined_streak)" == none && "$(gt_last 260 gate)" == none ]] && gt_in_ref "$SHA_GT_SLOW"'
+
+# ── 24B. the ceiling is a knob, and the message stays truthful ──────────────
+GT_B="$TEST_DIR/gt-b-state"
+mkdir -p "$GT_B"
+gt_b_row() { jq -r -s --arg t "$1" --arg f "${2:-status}" 'map(select((.ticket|tostring) == $t)) | .[-1] | .[$f] // "none"' "$GT_B/integration.jsonl"; }
+STATE_DIR="$GT_B" arbiter_enqueue 270 seat-gt "$SHA_GT_FAST" >/dev/null
+GT_ERRB=$(ARBITER_MAX_UNDETERMINED=1 TEST_CMD='./missing-test-executable' STATE_DIR="$GT_B" arbiter_drain 2>&1 >/dev/null)
+check "24u ARBITER_MAX_UNDETERMINED=1: the first result is already the ceiling" \
+  '[[ "$(gt_b_row 270)" == escalated && "$(gt_b_row 270 undetermined_streak)" == 1 ]]'
+check "24v a cause that is not a timeout is not blamed on the budget" \
+  '[[ "$GT_ERRB" == *"ESCALATED to the human"* && "$GT_ERRB" == *"not a timeout"* && "$GT_ERRB" != *"budget is too small"* ]]'
+GT_C="$TEST_DIR/gt-c-state"
+mkdir -p "$GT_C"
+STATE_DIR="$GT_C" arbiter_enqueue 271 seat-gt "$SHA_GT_FAST" >/dev/null
+GT_ERRC=$(ARBITER_MAX_UNDETERMINED=0 TEST_CMD='./missing-test-executable' STATE_DIR="$GT_C" arbiter_drain 2>&1 >/dev/null)
+check "24w a ceiling that is not a positive integer is reported, and the default 3 applies" \
+  '[[ "$(jq -r -s "map(select((.ticket|tostring) == \"271\")) | .[-1] | .status + \"/\" + ((.undetermined_streak // 0) | tostring)" "$GT_C/integration.jsonl")" == queued/1 &&
+     "$GT_ERRC" == *"ARBITER_MAX_UNDETERMINED=0 is not a positive integer"* && "$GT_ERRC" == *"using 3"* ]]'
+
+# ── 24C. seeded pair: the teeth are the count and the ceiling ───────────────
+# Every half builds its own empty queue: a record one half leaves queued would
+# sit at the head of a shared queue, and the next half's drain would gate THAT
+# instead of the record it asserts on. Each body also requires that its record
+# was really gated, so "never processed" cannot pass for "teeth proven".
+sd_escalated='
+  sd_state=$(mktemp -d "$TEST_DIR/gt-sd-XXXX")
+  STATE_DIR="$sd_state" arbiter_enqueue 282 seat-gt "$SHA_GT_FAST" >/dev/null
+  TEST_CMD="./missing-test-executable" ARBITER_MAX_UNDETERMINED=1 STATE_DIR="$sd_state" arbiter_drain >/dev/null 2>&1
+  jq -e -s --arg t 282 "([.[] | select((.ticket|tostring) == \$t)] | last)
+    | (.undetermined_streak == 1) and (.status == \"escalated\")" "$sd_state/integration.jsonl" >/dev/null
+'
+if eval "$sd_escalated" >/dev/null 2>&1; then ok "24x healthy half: one result at a ceiling of 1 escalates"; else bad "24x healthy half: the record was not set aside"; fi
+if with_seeded_defect _arb_queue_write 's/\.undetermined_streak >= \$max/.undetermined_streak < 0/' "$sd_escalated"; then
+  ok "24y seeded half: with the ceiling check removed the record is never set aside (teeth proven)"
+else
+  bad "24y seeded half: the record was set aside despite the seeded ceiling — no teeth, or the seed rotted"
+fi
+sd_counted='
+  sd_state=$(mktemp -d "$TEST_DIR/gt-sd-XXXX")
+  STATE_DIR="$sd_state" arbiter_enqueue 283 seat-gt "$SHA_GT_FAST" >/dev/null
+  TEST_CMD="./missing-test-executable" STATE_DIR="$sd_state" arbiter_drain >/dev/null 2>&1
+  jq -e -s --arg t 283 "([.[] | select((.ticket|tostring) == \$t)] | last)
+    | (.gate.result == \"undetermined\") and (.undetermined_streak == 1)" "$sd_state/integration.jsonl" >/dev/null
+'
+if eval "$sd_counted" >/dev/null 2>&1; then ok "24z healthy half: one result counts as a streak of 1"; else bad "24z healthy half: the streak did not count the result"; fi
+if with_seeded_defect _arb_queue_write 's/((\.undetermined_streak \/\/ 0) + 1)/(.undetermined_streak \/\/ 0)/' "$sd_counted"; then
+  ok "24za seeded half: with the increment removed the streak stays at 0 (teeth proven)"
+else
+  bad "24za seeded half: the streak counted despite the seeded increment — no teeth, or the seed rotted"
+fi
+
 # ── summary ────────────────────────────────────────────────────────────────
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
+# shellcheck disable=SC2034  # read by suite_guard_wrap when the EXIT trap fires
+SUITE_DONE=1
 (( FAIL == 0 ))

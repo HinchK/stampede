@@ -40,7 +40,6 @@ QUOTA_DEFER_FILE="${STATE_DIR}/quota-deferred.jsonl"
 POLL_S="${POLL_S:-30}"
 UNPUSHED_NUDGE_S=$((60 * 60))       # one unpushed reminder per hour
 CREDIT_WARN_USD="${CREDIT_WARN_USD:-1.00}"
-SUITE_TIMEOUT_S="${SUITE_TIMEOUT_S:-300}"
 
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck disable=SC1091  # dynamically resolved sibling libs
@@ -123,6 +122,13 @@ fi
 PROJECT_SLUG=$(config_project_slug "$DEFAULT_CONFIG" "$slug_source")
 config_env=$(config_dump_env "$PROJECT_SLUG")
 eval "$config_env"
+
+# GATE-TIMEOUT-1: the budget for one suite gate, in seconds. The supervisor's
+# own environment still wins (SUITE_TIMEOUT_S=900 ./loop-bot-herd.sh watch);
+# otherwise the project's [gate] suite_timeout_s binds; 300 is the default.
+# Resolved here and not at the top of the file because the config is only
+# bound at this point.
+SUITE_TIMEOUT_S="${SUITE_TIMEOUT_S:-${CONFIG_GATE_SUITE_TIMEOUT_S:-300}}"
 
 EXPECTED_SEATS=()
 for seat_key in $SEAT_KEYS; do
@@ -1377,6 +1383,19 @@ dispatch_sync_worker() { # WORKER
 
 cmd_dispatch() { # dispatch WORKER BRIEF_FILE [TICKET]
   local worker="$1" brief="$2" ticket="${3:-}" nonce out
+  # ROT-1 fence: a seat mid-rotation is never dispatched into. The fence
+  # state is .herdr-swarm/rotations.json (lib/rotate.sh writes it); an
+  # unreadable file means every seat rotates — unknown state never
+  # dispatches (fail-closed, same bar as lib/rotate.sh).
+  if [[ -f "${STATE_DIR}/rotations.json" ]]; then
+    local rot_state=""
+    rot_state=$(jq -r --arg s "$worker" '.seats[$s].state // "clean"' \
+      "${STATE_DIR}/rotations.json" 2>/dev/null) || rot_state="rotating"
+    if [[ "$rot_state" != "clean" ]]; then
+      bad "seat ${worker} is mid-rotation (rotations.json) — dispatch refused"
+      exit 1
+    fi
+  fi
   [[ -f "$brief" ]] || { bad "brief file not found: $brief"; exit 1; }
   # Before the guard: a refused sync must not leave a lease behind.
   # A ticket arrives as the argument or as the brief's own frontmatter.
@@ -1421,7 +1440,7 @@ arbiter_handback_feedback() {
   local q="${STATE_DIR}/integration.jsonl" seen="${STATE_DIR}/handback-notified"
   [[ -f "$q" ]] || return 0
   touch "$seen" 2>/dev/null || return 0
-  local ticket seat sha status detail key msg
+  local ticket seat sha status detail key msg requeue
   while IFS=$'\t' read -r ticket seat sha status detail; do
     [[ -n "$ticket" && -n "$sha" ]] || continue
     key=$(printf '%s\t%s\t%s' "$ticket" "$sha" "$status")
@@ -1431,14 +1450,26 @@ arbiter_handback_feedback() {
         msg="LOOP-BOT: #${ticket} @ ${sha:0:7} was HANDED BACK — it conflicts with the integration branch. The arbiter aborted the merge and never resolves conflicts or rebases your branch. Conflicting file(s): ${detail:-unknown}. Merge the integration branch into your worktree, resolve them there, commit (no git stash), then re-verdict 'ARCH DONE #${ticket} <new sha>'." ;;
       integration_red)
         msg="LOOP-BOT: #${ticket} @ ${sha:0:7} was HANDED BACK — it merged cleanly but the suite is RED on the COMBINED tree, so the integration ref was NOT advanced. Your branch passes alone and breaks once combined with other integrated work. Gate log: ${detail:-none}. Fix it on your branch, commit, then re-verdict 'ARCH DONE #${ticket} <new sha>'." ;;
+      escalated)
+        # GATE-TIMEOUT-1: the drain set this record aside after UNDETERMINED
+        # results at the ceiling. Nothing here is the worker's to repair — the
+        # human is the addressee — so this is a supervisor alert (Ops pane +
+        # notification channel, HERDR-5), never a worker prompt.
+        requeue="bash lib/arbiter.sh enqueue ${ticket} ${seat:-human} ${sha}"
+        bad "#${ticket} @ ${sha:0:7} integration gate ${detail} — set aside; HUMAN ACTION REQUIRED"
+        _sup_notify "integration gate undetermined" \
+          "#${ticket} @ ${sha:0:7}: ${detail}. Raise [gate] suite_timeout_s (or SUITE_TIMEOUT_S) if the suite needs longer, then requeue: ${requeue}"
+        printf '%s\n' "$key" >> "$seen"
+        continue ;;
       *) continue ;;
     esac
     worker_feedback "$seat" "$ticket" "$sha" "$status" "$msg"
     printf '%s\n' "$key" >> "$seen"
     warn "#${ticket} @ ${sha:0:7} handed back to ${seat:-unknown} (${status})"
-  done < <(jq -r 'select(.status == "conflict" or .status == "integration_red")
+  done < <(jq -r 'select(.status == "conflict" or .status == "integration_red" or .status == "escalated")
     | [ (.ticket | tostring), (.seat // ""), .sha, .status,
         (if .status == "conflict" then ((.files // []) | join(", "))
+         elif .status == "escalated" then ("undetermined " + ((.undetermined_streak // 0) | tostring) + "x: " + (.gate.reason // "cause not recorded"))
          else ([.gate.reason, (.gate.failed_suite | if . then "failed suite: " + . else null end), .gate.log] | map(select(. != null)) | join("; ")) end) ] | @tsv' "$q" 2>/dev/null)
 }
 

@@ -4,9 +4,13 @@
 # pane readiness poll (herdr_pane_wait_ready). Scratch repo, stubbed herdr.
 # shellcheck disable=SC2329  # herdr stubs are invoked indirectly by the libs
 set -u
+
+# shellcheck disable=SC1091  # shared abort sentinel (VERDICT-4)
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/helpers/suite-guard.sh"
+SUITE_DONE=0
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 T=$(mktemp -d /tmp/test-hooks-XXXX); T=$(cd "$T" && pwd -P)
-trap 'rm -rf "$T"' EXIT
+trap 'suite_guard_wrap rm -rf "$T"' EXIT
 PASS=0 FAIL=0
 ok()  { printf '  ✓ [%s] %s\n' "$1" "$2"; PASS=$((PASS + 1)); }
 bad() { printf '  ✗ [%s] %s\n' "$1" "$2"; FAIL=$((FAIL + 1)); }
@@ -73,7 +77,17 @@ herdr() {
 }
 : > "$T/argv"
 providers_start_agent arch-1-s claude w:p1 "" "$WT"
-grep -q -- '-- --settings {"hooks"' "$T/argv" && ok W2 "isolated claude seat starts with the Stop hook" || bad W2 "$(cat "$T/argv")"
+grep -q -- '-- --setting-sources project,local --settings {"hooks"' "$T/argv" \
+  && ok W2 "isolated claude seat starts with lean profile + Stop hook" || bad W2 "$(cat "$T/argv")"
+lean_json=$(claude_lean_profile_args | tail -n 1)
+jq -e '.hooks.Stop[0].hooks[0].command | test("stop-anchor.sh")' <<<"$lean_json" >/dev/null \
+  && ok W2b "lean profile settings still wire stop-anchor.sh as Stop hook" || bad W2b "$lean_json"
+jq -e '.env.CLAUDE_CODE_SUBAGENT_MODEL == "haiku"' <<<"$lean_json" >/dev/null \
+  && ok W2c "lean profile sets CLAUDE_CODE_SUBAGENT_MODEL=haiku" || bad W2c "$lean_json"
+: > "$T/argv"
+STAMPEDE_SEAT_PROFILE=full providers_start_agent arch-1-s claude w:p1 "" "$WT"
+grep -q -- '-- --settings {"hooks"' "$T/argv" && ! grep -q -- '--setting-sources' "$T/argv" \
+  && ok W2d "STAMPEDE_SEAT_PROFILE=full keeps Stop hook without --setting-sources" || bad W2d "$(cat "$T/argv")"
 : > "$T/argv"
 providers_start_agent pm-s claude w:p2 opus "$R"
 grep -q -- '--settings' "$T/argv" && bad W3 "root pm seat got the worker hook" || ok W3 "root claude seat (pm) gets no Stop hook"
@@ -92,4 +106,6 @@ t0=$SECONDS; herdr_pane_wait_ready w:p1 5
 (( SECONDS - t0 <= 1 )) && ok P3 "unparseable answer → returns at once (agent start decides)" || bad P3 "took $((SECONDS - t0))s"
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
+# shellcheck disable=SC2034  # read by suite_guard_wrap when the EXIT trap fires
+SUITE_DONE=1
 (( FAIL == 0 ))

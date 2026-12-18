@@ -10,6 +10,10 @@
 # shellcheck disable=SC2154  # SEAT_*/CONFIG_* vars are assigned dynamically by `eval "$(config_dump_env …)"` and only then asserted
 
 set -u
+
+# shellcheck disable=SC1091  # shared abort sentinel (VERDICT-4)
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/helpers/suite-guard.sh"
+SUITE_DONE=0
 PASS=0; FAIL=0
 ok()  { PASS=$((PASS+1)); printf '  ✓ %s\n' "$1"; }
 bad() { FAIL=$((FAIL+1)); printf '  ✗ %s\n' "$1"; }
@@ -17,12 +21,13 @@ check() { if [[ "$2" == "$3" ]]; then ok "$1 (rc=$3)"; else bad "$1 (want rc=$2,
 
 REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 SCRATCH=$(mktemp -d /tmp/stampede-init.XXXXXX)
-trap 'rm -rf "$SCRATCH"' EXIT
+trap 'suite_guard_wrap rm -rf "$SCRATCH"' EXIT
 
 # Resolve interpreter with the FULL path, then narrow.
 if ! PYTHON_OUT=$(cd "$REPO_ROOT" && bash lib/pyenv.sh 2>/dev/null); then
-  printf 'test_cli_init: SKIP — no tomllib-capable interpreter on PATH\n'
-  exit 0
+  printf 'test_cli_init: cannot run — no tomllib-capable interpreter on PATH (remedy: install python >= 3.11, e.g. brew install python@3.12, or export PYTHON_BIN=/path/to/python3.11+)\n' >&2
+  SUITE_DONE=1
+  exit 1
 fi
 export PYTHON_BIN="$PYTHON_OUT"
 
@@ -117,4 +122,6 @@ check "--force overwrites" 0 "$rc"
   && ok ".bak preserves the previous file" || bad "bak missing or wrong"
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
+# shellcheck disable=SC2034  # read by suite_guard_wrap when the EXIT trap fires
+SUITE_DONE=1
 [[ "$FAIL" -eq 0 ]]
