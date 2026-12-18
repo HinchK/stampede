@@ -77,7 +77,17 @@ herdr() {
 }
 : > "$T/argv"
 providers_start_agent arch-1-s claude w:p1 "" "$WT"
-grep -q -- '-- --settings {"hooks"' "$T/argv" && ok W2 "isolated claude seat starts with the Stop hook" || bad W2 "$(cat "$T/argv")"
+grep -q -- '-- --setting-sources project,local --settings {"hooks"' "$T/argv" \
+  && ok W2 "isolated claude seat starts with lean profile + Stop hook" || bad W2 "$(cat "$T/argv")"
+lean_json=$(claude_lean_profile_args | tail -n 1)
+jq -e '.hooks.Stop[0].hooks[0].command | test("stop-anchor.sh")' <<<"$lean_json" >/dev/null \
+  && ok W2b "lean profile settings still wire stop-anchor.sh as Stop hook" || bad W2b "$lean_json"
+jq -e '.env.CLAUDE_CODE_SUBAGENT_MODEL == "haiku"' <<<"$lean_json" >/dev/null \
+  && ok W2c "lean profile sets CLAUDE_CODE_SUBAGENT_MODEL=haiku" || bad W2c "$lean_json"
+: > "$T/argv"
+STAMPEDE_SEAT_PROFILE=full providers_start_agent arch-1-s claude w:p1 "" "$WT"
+grep -q -- '-- --settings {"hooks"' "$T/argv" && ! grep -q -- '--setting-sources' "$T/argv" \
+  && ok W2d "STAMPEDE_SEAT_PROFILE=full keeps Stop hook without --setting-sources" || bad W2d "$(cat "$T/argv")"
 : > "$T/argv"
 providers_start_agent pm-s claude w:p2 opus "$R"
 grep -q -- '--settings' "$T/argv" && bad W3 "root pm seat got the worker hook" || ok W3 "root claude seat (pm) gets no Stop hook"

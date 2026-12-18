@@ -430,6 +430,23 @@ stop_hook_settings() {
   jq -cn --arg c "bash $(printf '%q' "$hook")" '{hooks: {Stop: [{hooks: [{type: "command", command: $c}]}]}}'
 }
 
+# claude_lean_profile_args — emit argv words (one per line) for an isolated
+# claude worker seat's lean profile (#SEATPROF-1):
+#   - --setting-sources project,local drops user plugins, MCP servers, and user
+#     hooks (Option 2: worktree + arbiter bound worker blast radius).
+#   - --settings wires Stampede's Stop hook (via stop_hook_settings) plus
+#     env.CLAUDE_CODE_SUBAGENT_MODEL so spawned subagents default to haiku.
+#   - --disable-slash-commands is intentionally omitted: it strips /clear and
+#     /compact from the seat.
+claude_lean_profile_args() {
+  local settings
+  settings=$(jq -cn \
+    --argjson base "$(stop_hook_settings)" \
+    --arg model "${STAMPEDE_SUBAGENT_MODEL:-haiku}" \
+    '$base + {env: {CLAUDE_CODE_SUBAGENT_MODEL: $model}}') || return 1
+  printf '%s\n' --setting-sources project,local --settings "$settings"
+}
+
 # Executed, not sourced: the gate from the command line, with the same
 # argument positions as the function.
 if [[ "${BASH_SOURCE[0]}" = "$0" ]]; then

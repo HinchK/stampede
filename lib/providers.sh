@@ -329,9 +329,19 @@ providers_start_agent() { # NAME KIND PANE MODEL [CWD] [EFFORT]
       if [[ -n "$effort" ]] && effort_flag=$(providers_effort_flag "$kind"); then
         args+=("$effort_flag" "$effort")
       fi
-      # Item 5: isolated claude workers get the ARCH DONE Stop hook.
+      # Item 5 + #SEATPROF-1: isolated claude workers get the lean seat profile
+      # (--setting-sources project,local + ARCH DONE Stop hook + subagent model)
+      # unless STAMPEDE_SEAT_PROFILE=full restores the Stop-hook-only list.
       if [[ "$kind" == claude && "$cwd" == */.herdr-swarm/worktrees/* ]]; then
-        args+=(--settings "$(stop_hook_settings)")
+        if [[ "${STAMPEDE_SEAT_PROFILE:-lean}" == full ]]; then
+          args+=(--settings "$(stop_hook_settings)")
+        else
+          local _lean_args _lean_arg
+          _lean_args=$(claude_lean_profile_args) || return 1
+          while IFS= read -r _lean_arg; do
+            args+=("$_lean_arg")
+          done <<<"$_lean_args"
+        fi
       fi
       if (( ${#args[@]} )); then
         herdr agent start "$name" --kind "$kind" --pane "$pane" -- "${args[@]}"
