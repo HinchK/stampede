@@ -5,6 +5,7 @@ set -u
 
 # shellcheck disable=SC1091
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/helpers/suite-guard.sh"
+# shellcheck disable=SC2034  # read by suite_guard_wrap when the EXIT trap fires
 SUITE_DONE=0
 PASS=0; FAIL=0
 ok()  { PASS=$((PASS+1)); printf '  ✓ %s\n' "$1"; }
@@ -53,7 +54,7 @@ git -C "$REPO" commit -q --allow-empty -m "wip suite (RED)"
 INT=$(git -C "$REPO" rev-parse HEAD)
 git -C "$REPO" checkout -q main
 out=$(_emit)
-printf '%s' "$out" | grep -q 'Integration ref swarm/testslug/integration' && ok "integration drift card" \
+printf '%s' "$out" | grep -q "Integration ref swarm/testslug/integration is not at main (${INT:0:7}" && ok "integration drift card" \
   || bad "integration card: $out"
 printf '%s' "$out" | grep -qi 'RED' && ok "RED subject surfaced" || bad "RED flag missing"
 
@@ -67,7 +68,7 @@ cat > "$REPO/.herdr-swarm/seats.json" <<EOF
 {"seats":[{"name":"helper-testslug","isolated":true,"worktree_dir":"$WT","branch":"feat/done"}]}
 EOF
 out=$(_emit)
-printf '%s' "$out" | grep -q 'Seat helper-testslug' && ok "merged seat card" || bad "seat card: $out"
+printf '%s' "$out" | grep -q "Seat helper-testslug is on feat/done (${DONE:0:7})" && ok "merged seat card" || bad "seat card: $out"
 
 echo "==> read-only"
 touch "$SCRATCH/marker"
@@ -76,5 +77,6 @@ newer=$(find "$REPO/.herdr-swarm" -type f -newer "$SCRATCH/marker" 2>/dev/null)
 [[ -z "$newer" ]] && ok "no swarm state writes" || bad "touched: $newer"
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
+# shellcheck disable=SC2034  # read by suite_guard_wrap when the EXIT trap fires
 SUITE_DONE=1
 [[ "$FAIL" -eq 0 ]]
