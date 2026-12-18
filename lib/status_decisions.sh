@@ -46,7 +46,7 @@ status_decisions_print() { # ABS_TARGET [INDENT]
       int_sha=$(git -C "$abs_target" rev-parse "${int_ref}^{commit}")
       main_sha=$(git -C "$abs_target" rev-parse main)
       if [[ "$int_sha" != "$main_sha" ]]; then
-        if git -C "$abs_target" log --oneline "main..${int_ref}" 2>/dev/null | grep -qiE '\(RED\)|suite \(RED\)'; then
+        if grep -qiE '\(RED\)|suite \(RED\)' < <(git -C "$abs_target" log --oneline "main..${int_ref}" 2>/dev/null); then
           red_flag=" · subject mentions RED"
         fi
         cards=$((cards + 1))
