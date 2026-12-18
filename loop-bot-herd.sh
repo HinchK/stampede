@@ -363,10 +363,9 @@ gate_job_running() { # TICKET SHA
 # Non-blocking reap: for every finished job, post-check drift → verdict
 # record → telemetry → (green && isolated) arbiter_enqueue → cleanup.
 # Both execution modes continue through exactly the same review policy.
-_gate_base() { # SHA → where the worker branched: the integration line, else the base checkout
-  git -C "$REPO_DIR" merge-base "$1" "refs/heads/swarm/${PROJECT_SLUG}/integration" 2>/dev/null \
-    || git -C "$REPO_DIR" merge-base "$1" HEAD 2>/dev/null
-}
+# gate_base lives in lib/common.sh so the review fast path uses the same
+# "where the worker branched" rule.
+_gate_base() { gate_base "$1"; }
 
 # A RED the base also fails is not the worker's to fix; once per base sha.
 _base_is_red() { # SHA → 0 when the merge-base fails the suite too
@@ -426,9 +425,11 @@ _gate_green_continue() { # TICKET SEAT SHA ISOLATED
   rdirs=$(review_loop_on_gate_green "$ticket" "$seat" "$sha" "$STATE_DIR" 2>/dev/null) || rrc=$?
   if (( rrc != 0 )); then
     warn "review loop state machine failed for #$ticket @ ${sha} — NOT enqueued; human evaluation required"
-  else
-    _review_directives "$rdirs" "$ticket" "$sha"
+    return 1   # retryable: the caller writes no row
   fi
+  # 2: the queue refused the commit (permanent). The caller records that
+  # refusal instead of green, so the poll does not gate it again forever.
+  _review_directives "$rdirs" "$ticket" "$sha" || return 2
 }
 
 gate_reap() {
@@ -467,8 +468,21 @@ gate_reap() {
         worker_feedback "$seat" "$ticket" "$sha" invalidated "LOOP-BOT: suite run for #$ticket @ ${sha} was INVALIDATED — the tree changed during the gate. Re-verdict 'ARCH DONE #$ticket <sha>' from a stable tree."
       fi
     elif [[ "$rc_val" == "0" ]]; then
-      suite_ok="green"; ok "gate job ${jid}: GREEN (log: $gate_log)"
-      _gate_green_continue "$ticket" "$seat" "$sha" "$iso"
+      # Suite green is recorded only after the review/enqueue handoff
+      # succeeds. A state-machine failure leaves no row (retried next poll).
+      # A queue refusal is recorded as enqueue_refused, which is not green.
+      local hs=0
+      _gate_green_continue "$ticket" "$seat" "$sha" "$iso" || hs=$?
+      if (( hs == 1 )); then
+        bad "gate job ${jid}: handoff failed — not recorded green; verdict will be re-harvested"
+        rm -f "$job" "$jrc"
+        continue
+      elif (( hs == 2 )); then
+        suite_ok="enqueue_refused"
+        bad "gate job ${jid}: enqueue refused — not recorded green"
+      else
+        suite_ok="green"; ok "gate job ${jid}: GREEN (log: $gate_log)"
+      fi
     elif _base_is_red "$sha"; then
       suite_ok="base_red"; _base_red_escalate "$ticket" "$sha" && suite_ok="dead_letter"
     else
@@ -652,6 +666,7 @@ _review_directives() { # DIRECTIVES-LINES TICKET SHA
             looper_notice "LOOP-BOT: #$d1 @ ${d3} queued for manual arbiter review."
         else
           warn "arbiter enqueue failed for #$d1 @ ${d3}"
+          return 1
         fi
         ;;
       DISPATCH_REVIEWER)
@@ -937,6 +952,17 @@ _headless_ceiling_breached() { # TICKET [PENDING=0]
 
 # Green is not final while a critique round is pending or the arbiter handed
 # the ticket back: the fix arrives as a NEW sha and must still be gated.
+# A green that has not reached the integration ref is not final either: a
+# newer ARCH DONE is gated instead of being dropped.
+_ticket_landed() { # TICKET → rc 0 when the latest queue row integrated or promoted
+  local q="${STATE_DIR}/integration.jsonl"
+  [[ -f "$q" ]] || return 1
+  jq -e -s --arg t "$1" \
+    '[.[] | select((.ticket | tostring) == $t)] | last
+     | .status == "integrated" or .status == "promoted"' \
+    "$q" >/dev/null 2>&1
+}
+
 _ticket_reopened() { # TICKET → rc 0 = a re-verdict is expected
   jq -e --arg t "$1" '.reviews[$t].state == "critique_dispatched"' \
     "${STATE_DIR}/reviews.json" >/dev/null 2>&1 && return 0
@@ -1007,9 +1033,12 @@ harvest_verdicts() {
       fi
       ts=$(date +%s)
       if [[ -f "$SESSION_LOG" ]]; then
-        # Permanent retire: this ticket already gated GREEN (only green retires).
-        # tostring both sides (ARB-STR / REV-5): records mix numeric and string ids.
+        # Retire only once the green commit has landed on the integration
+        # ref. A newer ARCH DONE while the ticket is still queued, in
+        # review, or absent from the queue is gated. tostring both sides
+        # (ARB-STR / REV-5): records mix numeric and string ids.
         if jq -e -s --arg t "$ticket" 'any(.[]; (.ticket | tostring) == $t and .suite == "green")' "$SESSION_LOG" >/dev/null 2>&1 \
+           && _ticket_landed "$ticket" \
            && ! _ticket_reopened "$ticket"; then
           continue
         fi
@@ -1020,6 +1049,11 @@ harvest_verdicts() {
           'any(.[]; (.ticket | tostring) == $t and .sha == $s and (.suite != "stale" and .suite != "invalidated" and .suite != "unresolvable"))' \
           "$SESSION_LOG" >/dev/null 2>&1; then
           continue
+        fi
+        if jq -e -s --arg t "$ticket" --arg s "$sha" \
+          'any(.[]; (.ticket | tostring) == $t and .suite == "green" and .sha != $s)' \
+          "$SESSION_LOG" >/dev/null 2>&1; then
+          note "verdict for #$ticket @ ${sha:0:7} — an earlier green has not integrated; gating this commit"
         fi
       fi
       # Commit reality check (V1): the verdict sha must exist in the shared
@@ -1104,8 +1138,17 @@ harvest_verdicts() {
             worker_feedback "$seat" "$ticket" "$sha" invalidated "LOOP-BOT: suite run for #$ticket @ ${sha} was INVALIDATED — the tree changed during the gate. Re-verdict 'ARCH DONE #$ticket <sha>' from a stable tree."
           fi
         elif [[ "$gate_rc" -eq 0 ]]; then
-          suite_ok="green"; ok "suite gate GREEN for #$ticket @ ${sha} (log: $gate_log)"
-          _gate_green_continue "$ticket" "$seat" "$sha" "$GATE_ISOLATED"
+          local hs=0
+          _gate_green_continue "$ticket" "$seat" "$sha" "$GATE_ISOLATED" || hs=$?
+          if (( hs == 1 )); then
+            bad "handoff for #$ticket @ ${sha} failed — not recorded green; next poll retries"
+            continue
+          elif (( hs == 2 )); then
+            suite_ok="enqueue_refused"
+            bad "handoff for #$ticket @ ${sha} refused by the queue — not recorded green"
+          else
+            suite_ok="green"; ok "suite gate GREEN for #$ticket @ ${sha} (log: $gate_log)"
+          fi
           echo "{\"ts\": $ts, \"ticket\": \"$ticket\", \"sha\": \"$sha\", \"seat\": \"$seat\", \"suite\": \"$suite_ok\", \"log\": \"$gate_log\", \"verdict\": $(jq -Rn --arg v "$verdict_line" '$v' ), $(_verdict_evidence "$gate_log")}" >> "$SESSION_LOG"
         elif _base_is_red "$sha"; then
           suite_ok="base_red"; _base_red_escalate "$ticket" "$sha" && suite_ok="dead_letter"

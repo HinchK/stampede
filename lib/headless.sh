@@ -167,7 +167,11 @@ headless_spawn() {
     [[ "$rc" == 137 ]] && rc=124
     printf '\n[_exit_ rc=%s]\n' "$rc"
     exit "$rc"
-  ) >"$log" 2>&1 &
+  # /dev/null, not the caller's terminal: an unattended worker must not
+  # inherit a tty. promote/grant-session allow a missing Herdr pane only
+  # when stdin is a terminal, so this is what stops the worker moving the
+  # base branch.
+  ) </dev/null >"$log" 2>&1 &
   local pid=$!
   printf '%s\n' "$pid" > "$pidfile"
 
@@ -310,15 +314,32 @@ headless_deadletter_count() {
 headless_drain_and_release() {
   command -v arbiter_queued_count >/dev/null 2>&1 || return 0
   command -v lease_release_integrated >/dev/null 2>&1 || return 0
-  local queued
+  local queued q="${STATE_DIR:-${REPO_DIR:-$PWD}/.herdr-swarm}/integration.jsonl"
   queued=$(arbiter_queued_count 2>/dev/null || printf '0')
   [[ "$queued" =~ ^[0-9]+$ ]] || queued=0
+  local ids="" t st failed=""
   if (( queued > 0 )); then
-    printf 'headless: auto-drain: %s queued record(s) for integration\n' "$queued"
-    arbiter_drain 2>&1 || true
+    printf 'headless: auto-drain: %s queued record(s) for integration\n' "$queued" >&2
+    ids=$(jq -r -s '[.[] | select(.status == "queued") | (.ticket | tostring)] | unique | .[]' "$q" 2>/dev/null || true)
+    # The ledger, not the drain's exit code, says whether the work landed.
+    # A conflict, a red combined tree, or a missing integration ref leaves
+    # the latest row short of integrated.
+    arbiter_drain >&2 || true
+    while IFS= read -r t; do
+      [[ -n "$t" ]] || continue
+      st=$(jq -r -s --arg t "$t" \
+        '[.[] | select((.ticket | tostring) == $t)] | last | .status // "none"' \
+        "$q" 2>/dev/null || printf 'none')
+      if [[ "$st" != "integrated" && "$st" != "promoted" ]]; then
+        printf 'headless: #%s did not integrate (queue status: %s)\n' "$t" "$st" >&2
+        failed+="${t}"$'\n'
+      fi
+    done <<< "$ids"
   fi
-  lease_release_integrated 2>&1 || true
-  return 0
+  lease_release_integrated >&2 || true
+  [[ -z "$failed" ]] && return 0
+  printf '%s' "$failed"
+  return 1
 }
 
 # CLI dispatcher (library siblings' convention; also keeps `bash -n` honest)
