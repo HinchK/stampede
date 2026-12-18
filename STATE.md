@@ -1,41 +1,43 @@
 # Swarm State Checkpoint: Universal Herdr Swarm (`herd-swarm`)
 
-**Updated:** 2026-12-17 (refresh after #250-#254 merged)  
-**HEAD on main:** `3b1aa2e` (merge of #253), in sync with `origin/main` before this commit. **CI on main:** run for `3b1aa2e` was `in_progress` at refresh; runs for `0aec9b8` and `70272d3` show `cancelled` (superseded by newer pushes, not a failure). Not yet confirmed green.  
-**Live state:** supervisor `loop-bot-herd.sh watch` pid **54747** (still the pre-#254 process, started with the 900s budget; whether it needs a restart to read the new `[gate]` config key is unverified). #234 integrated `7439287`.  
+**Updated:** 2026-12-17 (refresh after #255 merged; main CI RED)  
+**HEAD on main:** `5199ed4` (STATE docs commit on top of `0c4a8df`, the #255 merge). No open PRs.  
+**P0: main is RED.** CI run `50207121195` on `0c4a8df`: `make check` failed on ubuntu and macos, both in `tests/test_rotate.sh` D5 ("91 passed, 1 failed"). The D5 assertion expects `--model m1 --settings`; the relaunch now emits `--model m1 --setting-sources project,local --settings {...}` (SEATPROF-1 lean profile). #252 and #253 each passed alone; the combination is red. Diagnosed from the CI log only (unreproduced locally). Tracked as #MAIN-RED-1. CI for `5199ed4` was `in_progress` at refresh.  
+**Live state:** supervisor `loop-bot-herd.sh watch` pid **54747** (pre-#254 process; whether it needs a restart for the `[gate]` config key is unverified). #234 integrated `7439287`.  
 
 ### Decisions Made
-- **Merged to main:** #250 MODELS-2, #254 GATE-TIMEOUT-1, #251 VERDICT-4, #252 ROT-1, #253 SEATPROF-1. Their tickets are now `resolved` (merge is the receipt; green CI on main still pending).
+- **Merged to main:** #250 MODELS-2, #254 GATE-TIMEOUT-1, #251 VERDICT-4, #252 ROT-1, #253 SEATPROF-1, #255 SEAT-STALE-1. Tickets for the first five are `resolved`; SEAT-STALE-1 has no ticket file.
 - **Closed, not merged:** #233 (superseded by #251), #249 (carried WIP-RED `8ad5fd3`).
+- **Do not rely on the merges until main CI is green.** Fix is #MAIN-RED-1 (relax the D5 argv assertion, keep the Stop-hook guard at `tests/test_rotate.sh:354`).
 - **Never run `promote --confirm` from a seat.** The local integration ref `swarm/stampede-dev/integration` (`7439287`) still carries `8ad5fd3`; reset it off main, never promote it.
 
 ### Open Items
-- **Open PR:** #255 SEAT-STALE-1 (`feat/seating-stale-branch-resolver-rebased`, `fa565c2`).
-- **In flight (arch-1):** #FLAKE-HL-1 on `feat/flake-hl-1` (`aca0368`, not pushed to origin). Its ticket file is not yet on main; arch-1 commits it with the fix.
+- **#MAIN-RED-1 (backlog, P0):** an arch seat takes it first. Ticket: `maps/tickets/main-red-1-rotate-d5-argv-collision.md`.
+- **In flight (arch-1):** #FLAKE-HL-1 on `feat/flake-hl-1` at `5d16d13` (worktree clean, not on origin). Its ticket file is not on main yet.
 - **#CFG-PATH-1:** fix `2127cca` on `swarm/stampede-dev/arch-2-stampede-dev` (not on origin), no PR, not queued. Prior tip `32476ef` was integration_red in `tests/test_headless.sh` (cause unreproduced; FLAKE-HL-1 suspected).
-- **Seat ledger vs worktrees (unchanged, 3 of 3 isolated seats disagree):**
+- **Seat ledger vs worktrees (3 of 3 isolated seats disagree):**
   - arch-1 p15: ledger `feat/models-2` → worktree `feat/flake-hl-1`
-  - arch-2 p16: ledger `swarm/stampede-dev/arch-2-stampede-dev` → worktree `feat/seating-stale-branch-resolver-rebased`
-  - helper p19: ledger `swarm/stampede-dev/helper-stampede-dev` → worktree `feat/seatprof-1`
+  - arch-2 p16: ledger `swarm/stampede-dev/arch-2-stampede-dev` → worktree `feat/seating-stale-branch-resolver-rebased` (now merged)
+  - helper p19: ledger `swarm/stampede-dev/helper-stampede-dev` → worktree `feat/seatprof-1` (now merged)
   - `session-verdicts.jsonl` lines 5-7 (ROT-1, SEATPROF-1, VERDICT-4) are `suite: unresolvable`; that the mismatch causes them is unreproduced.
-- **Strays:** worktree `/Users/hinchk/_worktrees/claude/stampede/verdict-4` (`4fb56f9`, branch `verdict-4/sentinel-v2`); new merge scratch worktrees `/private/tmp/pr251-merge`, `pr252-merge`, `pr253-merge`, `pr255-merge`, `pr255-merge2` (created by whoever merged; not PM's); local `feat/seating-stale-branch-resolver` (`67e463f`); 4 gitignored `.DS_Store`; about 111 merged remote-tracking refs.
-- **Not yet ticketed:** ticket 84's unescalated `skipped` verdict; #231 items (pane readiness, ARCH DONE Stop hook, tracker cancel); #FLAKE-ARB-1 (PR #250 ubuntu tmp-dir race; #250 has merged) unreproduced.
-- **Rotation:** PM seat is past its first compaction; at the second, checkpoint here and request rotation.
+- **Strays:** worktree `/Users/hinchk/_worktrees/claude/stampede/verdict-4` (branch `verdict-4/sentinel-v2`); local `feat/seating-stale-branch-resolver`; 69 `/private/tmp/test-headless-*` dirs older than 60 min (5 MB, none in use; likely from a killed stress loop, unreproduced); 4 gitignored `.DS_Store`; about 111 merged remote-tracking refs. The `/private/tmp/pr25x-merge` scratch worktrees listed in the previous checkpoint no longer appear in `git worktree list`.
+- **Not yet ticketed:** ticket 84's unescalated `skipped` verdict; #231 items (pane readiness, ARCH DONE Stop hook, tracker cancel); suite tmpdir cleanup on killed runs; #FLAKE-ARB-1 (PR #250 ubuntu tmp-dir race) unreproduced.
+- **Rotation:** PM seat is past its first compaction; at the second, checkpoint here and request rotation. arch-1 rotation is advised after its verdict and push (looper reports 457K / 46% context; not verified by PM).
 
 ### Operator checklist (human, plain shell, in order)
-1. Done: #233 and #249 closed; #250, #251, #252, #253, #254 merged.
-2. Merge #255 after green CI on its head.
-3. Confirm CI on `main` is green (`gh run list --branch main --limit 3`) before relying on the merges.
-4. Realign the ledger, only when arch-1, arch-2 and helper are idle and their branches pushed: `./herdr-loop-swarm.sh down . --keep-ws`, then `./herdr-loop-swarm.sh up . -m s`; compare `.herdr-swarm/seats.json` with `git worktree list`. Unverified: that re-seating clears the `unresolvable` verdicts.
-5. Reset `swarm/stampede-dev/integration` to main (arch seat or operator; never while a drain holds the lock; exact command not yet decided).
-6. Local cleanup, never `--force`:
-   - `git worktree remove` each of `/private/tmp/pr251-merge`, `/private/tmp/pr252-merge`, `/private/tmp/pr253-merge`, `/private/tmp/pr255-merge`, `/private/tmp/pr255-merge2` and `/Users/hinchk/_worktrees/claude/stampede/verdict-4`
+1. Done: #233 and #249 closed; #250-#255 merged.
+2. Get #MAIN-RED-1 fixed and merged; confirm green CI on main (`gh run list --branch main --limit 3`).
+3. After arch-1 emits its verdict and `feat/flake-hl-1` is pushed, realign the ledger with arch-1, arch-2 and helper idle: `./herdr-loop-swarm.sh down . --keep-ws`, then `./herdr-loop-swarm.sh up . -m s`; compare `.herdr-swarm/seats.json` with `git worktree list`. Unverified: that re-seating clears the `unresolvable` verdicts.
+4. Reset `swarm/stampede-dev/integration` to main (arch seat or operator; never while a drain holds the lock; exact command not yet decided).
+5. Local cleanup, never `--force`:
+   - `git worktree remove /Users/hinchk/_worktrees/claude/stampede/verdict-4`
    - `git branch -D verdict-4/sentinel-v2 feat/seating-stale-branch-resolver` (neither merged by sha; superseded by #251/#255)
+   - `find /private/tmp -maxdepth 1 -name 'test-headless-*' -mmin +60 -exec rm -rf {} +` after arch-1 finishes
    - `git fetch --prune`, then review `git branch -r --merged origin/main` before deleting any
-7. Push new local docs commits only on explicit approval.
+6. Push new local docs commits only on explicit approval.
 
 ### Next Immediate Action
-- Operator merges #255 and confirms main CI; arch-1 lands FLAKE-HL-1; arch-2 re-enqueues CFG-PATH-1.
+- An arch seat takes #MAIN-RED-1 (main red); arch-1 lands FLAKE-HL-1; arch-2 re-enqueues CFG-PATH-1 after main is green.
 
 ---
 
