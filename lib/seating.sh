@@ -12,8 +12,10 @@
 #                  registered on a pane that no longer exists — either
 #                  way the pane is recycled and the seat relaunched
 #   absent       → worktree provisioned (one SWEEP-1 reconciliation retry
-#                  on failure, amendment 4), pane split, provider chain
-#                  launched with recycle-and-retry (amendment 4)
+#                  on failure, amendment 4 — except a stale seat branch,
+#                  which is never retried: asked about interactively or
+#                  fatal with the error, SEAT-STALE-1), pane split, provider
+#                  chain launched with recycle-and-retry (amendment 4)
 #
 # and a seat still dead after the retries fails the boot closed, tearing
 # down what this boot created (snapshot first, SNAP-1).
@@ -183,9 +185,10 @@ recycle_seat_pane() { # NAME PANE CWD ANCHOR SEAT_IDX [PREV_PANE]
 # Interactive stale-branch resolver: when worktree_provision refuses an
 # existing seat branch with unmerged commits, show the commits and ask the
 # operator how to proceed (adopt, salvage-rename + fresh, delete + fresh, or
-# abort). Returns 0 with SEAT_STALE_ACTION set to adopt|fresh-salvage|fresh-delete
-# when the operator chooses a recovery path; returns 1 to abort (or when
-# non-interactive).
+# abort). Interactive when SEAT_INTERACTIVE=1, or SEAT_INTERACTIVE is unset
+# and stdin is a terminal; SEAT_INTERACTIVE=0 always aborts. Returns 0 with
+# SEAT_STALE_ACTION set to adopt|fresh-salvage|fresh-delete when the operator
+# chooses a recovery path; returns 1 to abort (or when non-interactive).
 _seat_resolve_stale_branch() { # SEAT SLUG
   local seat="$1" slug="$2"
   local branch="swarm/${slug}/${seat}"

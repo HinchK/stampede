@@ -251,9 +251,13 @@ verify. Touch it only when the mirror's contract changes, and together with `CON
 
 The seat boot (SEATMOD-1): the per-seat state machine the launcher walks for every
 configured seat (SEAT-1, design §4.C). One registration query decides a seat's state —
-carried forward, recycled and relaunched, or provisioned from nothing — and a seat still
-dead after its retries fails the boot closed, tearing down what this boot created. Touch it
-when seat recovery, the retry budget or the launch deadline changes.
+carried forward, recycled and relaunched, or provisioned from nothing. A seat branch that
+still carries unmerged commits is the one provisioning failure that is never retried
+(SEAT-STALE-1): on an interactive terminal the operator is asked to adopt it, rename it
+into `salvage/<slug>/<seat>-<ts>`, or delete it; off one the boot fails closed with the
+captured error and its fix. A seat still dead after its retries fails the boot closed,
+tearing down what this boot created. Touch it when seat recovery, the retry budget, the
+launch deadline or the stale-branch prompt changes.
 
 - **Consumers:** `herdr-loop-swarm.sh`, which sources it right before the seat loop and
   calls `seat_boot`, `anchor_has_agent`, `recorded_pane` and `pane_present`. Tests:
@@ -264,8 +268,10 @@ when seat recovery, the retry budget or the launch deadline changes.
   boot bindings `PROJECT_SLUG`, `SESSION_ID`, `TRACE_DIR_PATH`, `PYTHON_BIN`, `LIB_DIR`,
   `SCRIPT_DIR` and `WS_ID`, with `PWD` the target repo. It sets `SEAT_BOOT_PANE`,
   `SEAT_BOOT_KIND` and `SEAT_BOOT_SPLIT`, and appends to `SEAT_LEDGER` and
-  `SEAT_PANES_THIS_BOOT` (both start empty). Two knobs, with defaults:
-  `SEAT_LAUNCH_PENDING_GRACE_MS` (30000) and `SEAT_START_RETRIES` (2).
+  `SEAT_PANES_THIS_BOOT` (both start empty). Knobs: `SEAT_LAUNCH_PENDING_GRACE_MS`
+  (default 30000), `SEAT_START_RETRIES` (default 2), and `SEAT_INTERACTIVE`, which gates
+  the stale-branch prompt (the answer is read from stdin) — unset asks only when stdin is
+  a terminal, `0` never asks, `1` always asks.
 - **Public functions:**
   - `seat_boot SEAT_KEY TAB_ANCHOR SEAT_IDX [PREV_PANE]` — seat one seat. rc 0 = seated or
     carried forward (ledger line appended); rc 1 = the seated state carries no pane; the
@@ -281,7 +287,9 @@ when seat recovery, the retry budget or the launch deadline changes.
   - `recycle_seat_pane NAME PANE CWD ANCHOR SEAT_IDX [PREV_PANE]` — close and re-split a
     non-anchor pane at CWD, or reset the anchor in place; prints the pane to launch into.
   - `abort_skipped_seat SEAT REASON [PANE] [LOGFILE]` — fail the boot: the reason and what
-    the pane is showing, a teardown of the panes this boot created (snapshot first), exit 1.
+    the pane is showing (the first lines of LOGFILE when no pane is given), a fix line when
+    the excerpt names a known remedy, a teardown of the panes this boot created (snapshot
+    first), exit 1. LOGFILE is removed.
 
 ### `lib/standby.sh`
 
