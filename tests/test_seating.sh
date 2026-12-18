@@ -22,6 +22,15 @@ SUITE_DONE=0
 #   H  every start refused → fatal, this boot's pane torn down
 #   I  registered without a pane → rc 1, no ledger line
 #   J  absent+isolated → worktree provisioned, ledger isolated=true
+#   K  effort travels with the primary kind only
+#   L  stale branch, non-interactive → fatal, with the error and its fix
+#   M  stale branch, interactive adopt → the stale commit is seated
+#   N  stale branch, interactive fresh-salvage → salvage/<slug>/<seat>-<ts> keeps
+#      the work, the seat is fresh at HEAD
+#   O  stale branch, interactive fresh-delete → branch gone, seat fresh at HEAD
+#   P  stale branch, interactive abort → fatal, branch preserved
+#   Q  stale boot that succeeds → its provisioning error log is removed
+#   R  stale boot that fails → its provisioning error log is removed
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 TMP=$(mktemp -d)
 trap 'suite_guard_wrap rm -rf "$TMP"' EXIT
@@ -377,6 +386,53 @@ set -e
 [[ "$SEAT_RC" -eq 1 ]] || { echo "P: rc=$SEAT_RC" >&2; exit 1; }
 git show-ref --verify --quiet "refs/heads/swarm/${PROJECT_SLUG}/${SEAT_NAME_w1}" \
   || { echo 'P: branch should still exist after abort' >&2; exit 1; }
+
+# Temp-file discipline: seat_boot captures provisioning stderr in a mktemp log
+# and must remove it on every exit. A recording mktemp shim (the fake-bin
+# pattern, FAKE-1) logs every path the cell creates so "nothing left behind"
+# is assertable. Scoping TMPDIR instead would pass vacuously on macOS: its
+# mktemp prefers _CS_DARWIN_USER_TEMP_DIR and ignores TMPDIR (man mktemp, -t).
+# The minimum count keeps the assertion honest — a boot that created nothing
+# cannot prove it cleans up.
+_record_mktemp() {
+  local real
+  real=$(command -v mktemp) # resolved before the shim shadows it
+  MKTEMP_LOG="$SEAT_CELL/mktemp.log"
+  # Built with printf like the fake herdr above: an unquoted heredoc would
+  # re-parse the shim's $(...) under bash 3.2 and emit a body that never
+  # calls the real binary.
+  printf '#!/bin/sh\np=$("%s" "$@") || exit $?\nprintf "%%s\\n" "$p" >> "%s"\nprintf "%%s\\n" "$p"\n' \
+    "$real" "$MKTEMP_LOG" > "$SEAT_CELL/bin/mktemp"
+  chmod +x "$SEAT_CELL/bin/mktemp"
+}
+_assert_mktemp_removed() { # MIN_CREATED
+  local p n=0
+  while IFS= read -r p; do
+    [[ -n "$p" ]] || continue
+    n=$((n + 1))
+    if [[ -e "$p" ]]; then echo "left behind: $p" >&2; return 1; fi
+  done <"$MKTEMP_LOG"
+  (( n >= $1 )) || { echo "only $n mktemp path(s) recorded, expected >= $1" >&2; return 1; }
+}
+
+echo '==> Q: stale branch (interactive: adopt) — provisioning error log removed on success'
+mod_env
+SEAT_WORKTREE_w1=1
+seed_stale_branch
+_record_mktemp
+SEAT_INTERACTIVE=1 seat_boot w1 "$ANCHOR" 0 '' <<<'a'
+# two logs in a clean boot: the provisioning error log and the agent start log
+_assert_mktemp_removed 2
+
+echo '==> R: stale branch (non-interactive abort) — provisioning error log removed on the fatal path'
+mod_env
+SEAT_WORKTREE_w1=1
+seed_stale_branch
+_record_mktemp
+SEAT_INTERACTIVE=0 fatal_cell
+[[ "$SEAT_RC" -eq 1 ]] || { echo "R: rc=$SEAT_RC" >&2; exit 1; }
+grep -q 'Error details:' "$SEAT_CELL/out" || { tail -25 "$SEAT_CELL/out" >&2; exit 1; }
+_assert_mktemp_removed 1
 
 # shellcheck disable=SC2034  # read by suite_guard_wrap when the EXIT trap fires
 SUITE_DONE=1
