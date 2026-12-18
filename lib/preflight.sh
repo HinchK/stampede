@@ -176,6 +176,118 @@ pf_check_git_repo() {
   fi
 }
 
+# Suite Gate ↔ CI parity (CI-PARITY-2). Advisory only, and deliberately not
+# part of preflight_run: on a first `up` the profile does not exist yet when
+# preflight runs. Callers pass the settled TEST_CMD.
+#
+# shortcut: a tool run only through a uses: action (astral-sh/ruff-action) is
+# invisible, and a named file counts whole (a Makefile's other targets included).
+PF_PARITY_TOOLS="pytest ruff mypy black flake8 npm pnpm yarn bun vitest jest eslint tsc cargo go make"
+
+# Shell text of one workflow's run: steps. A block scalar ends at the first
+# line indented no deeper than its run key, so a sibling env: is not shell.
+# Blank lines stay inside the block. No YAML parser.
+_pf_ci_run_text() { # WORKFLOW
+  awk '
+      function lead(s) {
+        if (match(s, /[^ ]/)) return RSTART - 1
+        return -1
+      }
+      BEGIN { inb = 0; ind = -1 }
+      {
+        if (inb) {
+          if ($0 ~ /^[[:space:]]*$/) { print; next }
+          if (lead($0) <= ind) { inb = 0 }
+          else { print; next }
+        }
+        if (match($0, /^[[:space:]]*(-[[:space:]]*)?run:[[:space:]]*/)) {
+          rest = substr($0, RSTART + RLENGTH)
+          # Column of the run key, not the list dash. A sibling env: lines
+          # up with the key and must end the block.
+          ind = index($0, "run:") - 1
+          if (rest ~ /^[|>][-+]?[0-9]*[[:space:]]*(#.*)?$/) { inb = 1 }
+          else if (rest !~ /^[[:space:]]*$/) { print rest }
+        }
+      }
+    ' "$1"
+}
+
+# TEST_CMD, plus every relative in-repo file it names, plus the Makefile when
+# the command runs make. Comment lines are the caller's to drop.
+_pf_gate_text() { # DIR TEST_CMD
+  local dir="$1" cmd="$2" tok path saw_make=0 noglob=0
+  printf '%s\n' "$cmd"
+  # The command's own words. noglob so a `*` in TEST_CMD is not a pathname.
+  [[ $- == *f* ]] && noglob=1
+  set -f
+  # shellcheck disable=SC2086
+  for tok in $cmd; do
+    [[ "$tok" == "make" ]] && saw_make=1
+    case "$tok" in
+      /*|-*) continue ;;
+    esac
+    tok="${tok#./}"
+    case "$tok" in
+      *..*) continue ;;
+    esac
+    path="$dir/$tok"
+    [[ -f "$path" ]] && cat "$path"
+  done
+  [[ "$noglob" -eq 0 ]] && set +f
+  if [[ "$saw_make" -eq 1 && -f "$dir/Makefile" ]]; then
+    cat "$dir/Makefile"
+  fi
+}
+
+# gate_parity_check DIR TEST_CMD — one line, STATUS|DETAIL, status ∈ ok|warn.
+gate_parity_check() {
+  local dir="$1" cmd="${2:-}" ci_text="" gate_text missing="" tool ci_file gate_file wf
+  if [[ -z "${cmd//[[:space:]]/}" ]]; then
+    printf '%s\n' "ok|no profile yet"
+    return 0
+  fi
+  for wf in "$dir"/.github/workflows/*.yml "$dir"/.github/workflows/*.yaml; do
+    [[ -f "$wf" ]] || continue
+    ci_text+=$(_pf_ci_run_text "$wf")$'\n'
+  done
+  if [[ -z "${ci_text//[[:space:]]/}" ]]; then
+    printf '%s\n' "ok|no CI workflows to compare"
+    return 0
+  fi
+  ci_text=$(sed '/^[[:space:]]*#/d' <<<"$ci_text")
+  gate_text=$(_pf_gate_text "$dir" "$cmd" | sed '/^[[:space:]]*#/d')
+  ci_file=$(mktemp)
+  gate_file=$(mktemp)
+  printf '%s\n' "$ci_text" > "$ci_file"
+  printf '%s\n' "$gate_text" > "$gate_file"
+  # shellcheck disable=SC2086
+  for tool in $PF_PARITY_TOOLS; do
+    if grep -q -w -e "$tool" "$ci_file" && ! grep -q -w -e "$tool" "$gate_file"; then
+      missing="${missing:+$missing, }$tool"
+    fi
+  done
+  rm -f "$ci_file" "$gate_file"
+  if [[ -n "$missing" ]]; then
+    printf 'warn|CI runs %s that the Suite Gate (TEST_CMD=%s) does not — promoted commits can go red on CI\n' \
+      "$missing" "$cmd"
+  else
+    printf '%s\n' "ok|the Suite Gate names every tool CI runs"
+  fi
+}
+
+# Record the advisory row. Never an error: a false error would block up.
+pf_check_gate_parity() { # DIR TEST_CMD
+  local line status detail
+  line=$(gate_parity_check "$1" "${2:-}")
+  status=${line%%|*}
+  detail=${line#*|}
+  case "$status" in
+    ok|warn) ;;
+    *) status="warn"; detail="gate-parity check returned ${line}" ;;
+  esac
+  pf_record "gate-parity" "$status" "$detail"
+}
+
 # ── Orchestration ──────────────────────────────────────────────────────────
 preflight_run() {
   PF_RESULTS=""; PF_REMEDIATION=""

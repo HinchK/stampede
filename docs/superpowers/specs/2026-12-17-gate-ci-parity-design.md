@@ -1,6 +1,9 @@
 # Suite Gate ↔ CI parity — design
 
-**Date:** 2026-12-17 · **Status:** draft, awaiting approval · **Ticket (product half):** CI-PARITY-2
+**Date:** 2026-12-17 · **Status:** approved 2026-12-17 · **Ticket (product half):** CI-PARITY-2
+
+Plans: `docs/superpowers/plans/2026-12-17-gate-ci-parity-fortblast.md` (Part A) and
+`docs/superpowers/plans/2026-12-17-gate-ci-parity-stampede.md` (Part B).
 
 ## Problem
 
@@ -95,43 +98,56 @@ Verification, in a seat worktree, each run through `bash scripts/check.sh`:
 
 ## Part B — stampede: warn when the gate covers less than CI (stampede PR)
 
-A new `pf_check_gate_parity` in `lib/preflight.sh` records an advisory `gate-parity`
-row. It is not part of `preflight_run`, because on a repo's first `up` the profile does
-not exist yet when preflight runs (`herdr-loop-swarm.sh:215`, before `ensure_profile`
-at `:239`). Two callers:
+Prerequisite: `main` is red on MAIN-RED-1 (`tests/test_rotate.sh` D5, 91 passed / 1
+failed on `b6a12dc`), so `make check` cannot go green for this PR until that lands.
 
-- `stampede up` calls it right after `ensure_profile`, once `TEST_CMD` is settled, and
-  prints the row when it warns.
-- `stampede doctor` calls it after `preflight_run`, so the row appears in the matrix.
+`lib/preflight.sh` gains `gate_parity_check DIR TEST_CMD`, which prints one
+`STATUS|DETAIL` line, and `pf_check_gate_parity DIR TEST_CMD`, which records that line
+as an advisory `gate-parity` preflight row. Neither is part of `preflight_run`: on a
+repo's first `up` the profile does not exist yet when preflight runs
+(`herdr-loop-swarm.sh:215`, before `ensure_profile` at `:239`). Two callers:
+
+- `stampede up` calls `gate_parity_check "$PWD" "$TEST_CMD"` right after
+  `ensure_profile`, once `TEST_CMD` is settled, and prints it through `warn` when it warns.
+- `stampede doctor` calls `pf_check_gate_parity` after `preflight_run`, with `TEST_CMD`
+  from `read_profile_var` (`lib/profile.sh`), so the row appears in the matrix.
 
 Behavior:
 
-- Reads `TEST_CMD` from `<repo>/.herdr-swarm/profile.env` (sourcing nothing — a
-  line read). No profile → `ok`, "no profile yet" (the fail-closed profile check
-  owns that case).
-- Collects `run:` lines from `<repo>/.github/workflows/*.y*ml` with a line-based read
-  (single-line `run:` and `|` blocks; no YAML dependency). No workflows → `ok`,
-  "no CI workflows to compare".
-- Extracts tool words from CI commands against a fixed list: `pytest ruff mypy
-  black flake8 npm pnpm yarn bun vitest jest eslint tsc cargo go make`.
-- The gate's text is `TEST_CMD` plus, when `TEST_CMD` names an in-repo file
-  (`bash scripts/check.sh`, `./scripts/x`, `make test` → `Makefile`), that file's contents.
+- Empty `TEST_CMD` → `ok`, "no profile yet" (the fail-closed profile check owns that case).
+- Collects the shell text of `run:` steps from `<repo>/.github/workflows/*.yml` and
+  `*.yaml` with a line-based `awk` read — single-line `run:` and block scalars
+  (`run: |`, `run: >-`), where a block ends at the first line indented no deeper than
+  the `run` key, so a sibling `env:` is never read as shell. No YAML dependency.
+  No workflows → `ok`, "no CI workflows to compare".
+- Tool words come from a fixed list: `pytest ruff mypy black flake8 npm pnpm yarn bun
+  vitest jest eslint tsc cargo go make`, matched as whole words (`grep -w`), so `go`
+  never matches inside `cargo`.
+- The gate's text is `TEST_CMD` plus every relative in-repo file it names
+  (`bash scripts/check.sh`, `./scripts/x`), plus the Makefile when it runs `make`.
+- Shell comment lines are dropped from both texts, so `# TODO: add ruff` is not coverage.
 - Any CI tool word absent from the gate's text → `warn`:
   `CI runs ruff, npm that the Suite Gate (TEST_CMD=…) does not — promoted commits can go red on CI`.
   Otherwise `ok`.
 
-Always `warn`, never `err`: the check is a heuristic, and a false error would block
-`up`. It never changes `preflight_exit_code`.
+Always `warn`, never `error`: the check is a heuristic, and a false error would block
+`up`. It never changes `preflight_exit_code`. Known blind spots, stated in a `shortcut:`
+comment: a tool run through a `uses:` action (`astral-sh/ruff-action`) is invisible, and
+a named file counts whole (a Makefile's other targets included).
 
-Against fortBLAST today it warns (`ruff`, `npm` missing); after Part A it is `ok`.
+Prototyped under `/bin/bash` 3.2 (2026-12-17): nine cases pass, and against fortBLAST
+today it returns `warn|CI runs ruff, npm …`; against fortBLAST's CI with Part A's
+`check.sh` it returns `ok`.
 
-Tests (`tests/test_preflight.sh` or a new `tests/test_gate_parity.sh`, bash 3.2):
-scratch repos covering fortBLAST's exact shape (warn), a `check.sh` superset (ok),
-a `make test` indirection (ok), no workflows (ok), no profile (ok), a multi-line
-`run: |` block. Gate: `make check`.
+Tests: a new `tests/test_gate_parity.sh` (bash 3.2) — fortBLAST's exact shape (warn),
+a `check.sh` superset (ok), `./` path (ok), a `make test` indirection (ok), no
+workflows (ok), no profile (ok), a block scalar with a sibling `env:` (only the block
+counts), `go` vs `cargo` (warn), a comment-only mention (warn), the row never changing
+`preflight_exit_code`, and `up` calling the check after `ensure_profile`. Plus one case
+in `tests/test_cli_doctor.sh`: `doctor` shows the row and still exits 0. Gate: `make check`.
 
-Docs: `docs/lib-guide.md` (preflight entry), `docs/command-reference.md` if the
-doctor output is listed there.
+Docs: the `lib/preflight.sh` entry in `docs/lib-guide.md`. `docs/command-reference.md`
+does not list doctor output.
 
 ## Not doing
 
