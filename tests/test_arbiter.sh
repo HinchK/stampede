@@ -13,9 +13,10 @@ SUITE_DONE=0
 # GATE-1 hygiene: $HERDR_PANE_ID is exported into every Herdr-managed pane
 # (agent seats AND the supervisor's gate pane), and arbiter_promote now
 # refuses when it finds a live agent in the calling pane. The suite is
-# hermetic by design, so scrub the ambient identity here — promote tests
-# then run the "unset → allow" branch deterministically no matter which
-# pane launched them.
+# hermetic by design, so scrub the ambient identity here. With no pane id,
+# promote and grant-session allow only a terminal. The allow-path calls
+# below take their stdin from a pty; the rest of the suite does not, because
+# a tty stdin changes how the gate's process group receives signals.
 unset HERDR_PANE_ID
 
 TEST_DIR=$(mktemp -d /tmp/test-arb-$$-XXXX)
@@ -27,8 +28,28 @@ IREF="refs/heads/swarm/ptest/integration"
 PASS=0
 FAIL=0
 
-cleanup() { rm -rf "$TEST_DIR"; }
+cleanup() {
+  [[ -n "${PTY_HOLDER:-}" ]] && kill "$PTY_HOLDER" 2>/dev/null || true
+  rm -rf "$TEST_DIR"
+}
 trap 'suite_guard_wrap cleanup' EXIT
+if [[ ! -t 0 ]]; then
+  python3 -c '
+import os, pty, signal, sys, time
+master, slave = pty.openpty()
+open(sys.argv[1], "w").write(os.ttyname(slave))
+signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+time.sleep(3600)
+' "$TEST_DIR/pty.name" &
+  PTY_HOLDER=$!
+  for _i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+    [[ -s "$TEST_DIR/pty.name" ]] && break
+    sleep 0.05
+  done
+  PTY_PATH=$(cat "$TEST_DIR/pty.name")
+fi
+# Already a terminal: the allow-path redirects can use it directly.
+PTY_PATH="${PTY_PATH:-/dev/stdin}"
 
 ok()   { printf '  ✓ %s\n' "$1"; PASS=$((PASS + 1)); }
 bad()  { printf '  ✗ %s\n' "$1"; FAIL=$((FAIL + 1)); }
@@ -402,7 +423,7 @@ check "integration contains GATED content, not tip" \
 # ── 7. promotion (local mode) — human-gated (DOG-12) ───────────────────────
 # 7a. unconfirmed promote refuses with the human-action message and moves nothing
 MAIN_BEFORE=$(git -C "$REPO" rev-parse main)
-if arbiter_promote >/dev/null 2>"$TEST_DIR/promote-refusal.txt"; then bad "unconfirmed promote refused"; else ok "unconfirmed promote refused"; fi
+if arbiter_promote >/dev/null 2>"$TEST_DIR/promote-refusal.txt" < "$PTY_PATH"; then bad "unconfirmed promote refused"; else ok "unconfirmed promote refused"; fi
 if grep -qi "human" "$TEST_DIR/promote-refusal.txt" \
    && grep -q -- "--confirm" "$TEST_DIR/promote-refusal.txt" \
    && grep -q "PROMOTE_CONFIRM=1" "$TEST_DIR/promote-refusal.txt"; then
@@ -417,11 +438,11 @@ check "refusal flips no records to promoted" \
 
 # 7b. dirty-root guard still applies WITH explicit confirmation
 printf 'dirty\n' > "$REPO/stray.txt"
-if arbiter_promote --confirm >/dev/null 2>&1; then bad "dirty root promote refused"; else ok "dirty root promote refused"; fi
+if arbiter_promote --confirm >/dev/null 2>&1 < "$PTY_PATH"; then bad "dirty root promote refused"; else ok "dirty root promote refused"; fi
 rm "$REPO/stray.txt"
 
 # 7c. confirmed promote (env form) behaves exactly as the pre-guardrail promote
-( export PROMOTE_CONFIRM=1; arbiter_promote >/dev/null 2>&1 )
+( export PROMOTE_CONFIRM=1; arbiter_promote >/dev/null 2>&1 < "$PTY_PATH" )
 check "confirmed promote ff-advances main to integration" \
   '[[ $(git -C "$REPO" rev-parse main) == $(git -C "$REPO" rev-parse '"$IREF"') ]]'
 check "root tree clean after promote" \
@@ -488,11 +509,26 @@ arbiter_promote --pr --confirm >/dev/null 2>&1 \
   || ok "wiring: --pr promote gated by pane check"
 eval "$saved_check"
 
-# (e) unstubbed check, no Herdr context: the hermetic allow path (as 7b/7c)
+# (e) unstubbed check, no Herdr context, on a terminal: allow (as 7b/7c)
 unset -f herdr
-arbiter_promote --confirm >/dev/null 2>&1 \
+arbiter_promote --confirm >/dev/null 2>&1 < "$PTY_PATH" \
   && ok "no pane context: unstubbed check allows" \
   || bad "no pane context: unstubbed check allows"
+
+# (f) no pane and no terminal: the headless-worker shape. Refuse.
+if arbiter_promote --confirm </dev/null >/dev/null 2>"$TEST_DIR/notty.txt"; then
+  bad "non-tty promote --confirm refused"
+else
+  ok "non-tty promote --confirm refused"
+fi
+grep -q "not a terminal" "$TEST_DIR/notty.txt" \
+  && ok "non-tty refusal says to use a shell" \
+  || bad "non-tty refusal text: $(cat "$TEST_DIR/notty.txt")"
+if arbiter_grant_session --ttl 60 </dev/null >/dev/null 2>&1; then
+  bad "non-tty grant-session refused"
+else
+  ok "non-tty grant-session refused"
+fi
 
 # ── 7f. session-scoped promote grant (GRANT-1) ─────────────────────────────
 # The grant is the human's one-per-session opt-in: creation is pane-gated
@@ -502,7 +538,7 @@ GRANT="$REPO/.herdr-swarm/promote-grant.json"
 
 # (a) grant creation from a non-agent context writes the structured file
 rm -f "$GRANT"
-arbiter_grant_session --ttl 600 >/dev/null 2>&1 \
+arbiter_grant_session --ttl 600 >/dev/null 2>&1 < "$PTY_PATH" \
   && ok "grant-session succeeds from non-agent context" \
   || bad "grant-session refused from non-agent context"
 jq -e --arg p "no-herdr-context" \
@@ -528,7 +564,7 @@ if HERDR_PANE_ID="wT:p9" arbiter_grant_session --ttl 600 >/dev/null 2>&1; then :
   && ok "refused grant writes no file" || bad "refused grant wrote a file"
 
 # (c) valid grant: promote needs neither --confirm nor a clean pane
-arbiter_grant_session --ttl 600 >/dev/null 2>&1
+arbiter_grant_session --ttl 600 >/dev/null 2>&1 < "$PTY_PATH"
 if HERDR_PANE_ID="wT:p9" arbiter_promote >/dev/null 2>&1; then
   ok "grant-gated promote succeeds from an agent pane, no flags"
 else
@@ -553,7 +589,7 @@ fi
 rm -f "$GRANT"
 
 # (e) revoke: pane-gated itself, and a revoked session refuses promote again
-arbiter_grant_session --ttl 600 >/dev/null 2>&1
+arbiter_grant_session --ttl 600 >/dev/null 2>&1 < "$PTY_PATH"
 if HERDR_PANE_ID="wT:p9" arbiter_revoke_session >/dev/null 2>&1; then
   bad "revoke-session refuses from agent pane"
 else
@@ -561,10 +597,10 @@ else
 fi
 [[ -f "$GRANT" ]] \
   && ok "agent-paned revoke left the grant in place" || bad "agent-paned revoke deleted the grant"
-arbiter_revoke_session >/dev/null 2>&1
+arbiter_revoke_session >/dev/null 2>&1 < "$PTY_PATH"
 [[ ! -f "$GRANT" ]] \
   && ok "revoke-session removes the grant file" || bad "grant survived revoke"
-if arbiter_promote >/dev/null 2>&1; then
+if arbiter_promote >/dev/null 2>&1 < "$PTY_PATH"; then
   bad "post-revoke promote without confirm refuses"
 else
   ok "post-revoke promote without confirm refuses"

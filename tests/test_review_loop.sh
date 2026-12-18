@@ -178,6 +178,12 @@ git -C "$GR" init -q -b main
 git -C "$GR" config user.email t@t; git -C "$GR" config user.name t
 printf 'base\n' > "$GR/b.txt"
 git -C "$GR" add -A; git -C "$GR" commit -qm base
+# The fast path judges gate_base..sha. Pin the integration line at this
+# base so a later docs commit is "the change", not an empty diff against
+# a HEAD that has moved on.
+BASE=$(git -C "$GR" rev-parse HEAD)
+export PROJECT_SLUG=revloop
+git -C "$GR" update-ref refs/heads/swarm/revloop/integration "$BASE"
 mkdir -p "$GR/docs" "$GR/maps" "$GR/lib" "$GR/tests"
 printf 'doc\n' > "$GR/docs/x.md"; printf 'map\n' > "$GR/maps/y.md"; printf 'rdme\n' > "$GR/README.md"
 git -C "$GR" add -A; git -C "$GR" commit -qm docs-only
@@ -212,11 +218,43 @@ out=$(review_loop_on_gate_green "$T" "$seat" "$TSHA" "$FP" 2>/dev/null)
 directive "$out" "11c tests-only commit: NOT fast-pathed (narrow scope held)" \
   "DISPATCH_REVIEWER reviewer-test $T $TSHA 1 2"
 
+# A docs tip stacked on code: the range from the integration base includes
+# the code, so this is a review round, never docs_fast_path.
+git -C "$GR" checkout -q -b stacked "$BASE"
+mkdir -p "$GR/lib" "$GR/maps/tickets"
+printf 'danger\n' > "$GR/lib/danger.sh"
+git -C "$GR" add -A; git -C "$GR" commit -qm code
+printf 'ticket\n' > "$GR/maps/tickets/t-1.md"
+git -C "$GR" add -A; git -C "$GR" commit -qm docs-tip
+SSHA=$(git -C "$GR" rev-parse HEAD)
+out=$(review_loop_on_gate_green "$T" "$seat" "$SSHA" "$FP" 2>/dev/null)
+directive "$out" "11e code then docs tip: review round, not a fast path" \
+  "DISPATCH_REVIEWER reviewer-test $T $SSHA 1 2"
+if printf '%s\n' "$out" | grep -q ENQUEUE; then
+  bad "11e2 stacked docs tip must not ENQUEUE"
+else
+  ok "11e2 stacked docs tip does not ENQUEUE"
+fi
+jq -e --arg t "$T" '.reviews[$t].state == "docs_fast_path"' "$FP/reviews.json" >/dev/null 2>&1 \
+  && bad "11e3 stacked docs tip recorded docs_fast_path" \
+  || ok "11e3 stacked docs tip is not docs_fast_path"
+
+# No resolvable base (sha is not in this repo's history): full review path.
+OTHER="$SCRATCH/other-repo"
+mkdir -p "$OTHER"
+git -C "$OTHER" init -q -b main
+git -C "$OTHER" config user.email t@t; git -C "$OTHER" config user.name t
+printf 'other\n' > "$OTHER/o.txt"
+git -C "$OTHER" add -A; git -C "$OTHER" commit -qm other
+REPO_DIR="$OTHER" out=$(review_loop_on_gate_green "$T" "$seat" "$DSHA" "$FP" 2>/dev/null)
+directive "$out" "11f no resolvable base: full review path" \
+  "DISPATCH_REVIEWER reviewer-test $T $DSHA 1 2"
+
 # unresolvable sha (no repo on REPO_DIR, or sha absent): fail safe → review
 REPO_DIR="$SCRATCH/nowhere" out=$(review_loop_on_gate_green "$T" "$seat" "$A1" "$FP" 2>/dev/null)
 directive "$out" "11d unresolvable sha/repo: fail-safe normal review path" \
   "DISPATCH_REVIEWER reviewer-test $T $A1 1 2"
-unset REPO_DIR
+unset REPO_DIR PROJECT_SLUG
 
 # ── 12. REVIEW-SHA-1: canonical sha forms across anchor and verdict ──────
 # A real scratch repo (resolution needs one); the CI-FIX-2 defect replay:

@@ -657,7 +657,13 @@ arbiter_pr_body() { # OUT_FILE
 # spec §1); it closes the observed failure mode only. No env bypass exists.
 _arb_promote_pane_check() {
   if [[ -z "${HERDR_PANE_ID:-}" ]]; then
-    return 0
+    # A human shell is a terminal. A headless worker is not: its stdin is
+    # /dev/null, so it cannot grant itself a promote or pass --confirm.
+    if [[ -t 0 ]]; then
+      return 0
+    fi
+    printf 'arbiter: refused — stdin is not a terminal and this is not a Herdr pane. Run it from your own shell.\n' >&2
+    return 1
   fi
   local agents
   if ! agents=$(herdr agent list 2>/dev/null); then

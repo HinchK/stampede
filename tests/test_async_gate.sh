@@ -343,6 +343,11 @@ harvest_verdicts >/dev/null 2>&1
 [[ $(jq -s '[.[] | select(.ticket == "INLINE-REVIEW" and .status == "queued")] | length' "$Q") == 1 ]] \
   && assert_ok 3e "gc=0: assigned PASS enqueues once" || assert_bad 3e "inline PASS continuation failed"
 
+# The fast path is the range since the worker branched (integration, else
+# HEAD). Pin the integration line at the parent of this commit so the
+# range is the README alone; the seat's earlier gate.sh commits are not
+# part of this change.
+git -C "$RD" update-ref "refs/heads/swarm/${PROJECT_SLUG}/integration" "$(git -C "$WTB" rev-parse HEAD)"
 printf 'docs\n' > "$WTB/README.md"
 git -C "$WTB" add README.md
 git -C "$WTB" -c user.email=t@t -c user.name=t commit -qm inline-docs
@@ -1009,6 +1014,34 @@ if with_seeded_defect harvest_verdicts 's/and \.sha == \$s and (\.suite/and (.su
 else
   assert_bad 18c "seeded half: row landed despite sha-less dedupe — no teeth"
 fi
+# A later ARCH DONE while the first green has not integrated is gated.
+git -C "$WTB" -c user.email=t@t -c user.name=t commit -q --allow-empty -m ng-1
+SHA_N1=$(git -C "$WTB" rev-parse HEAD)
+VERDICT_B="ARCH DONE #NG-1 $SHA_N1"
+harvest_verdicts >/dev/null 2>&1
+[[ "$(last_suite_of NG-1)" == "green" ]] \
+  && assert_ok 18d "first green recorded while not yet integrated" \
+  || assert_bad 18d "first green missing (got $(last_suite_of NG-1))"
+git -C "$WTB" -c user.email=t@t -c user.name=t commit -q --allow-empty -m ng-2
+SHA_N2=$(git -C "$WTB" rev-parse HEAD)
+VERDICT_B="ARCH DONE #NG-1 $SHA_N2"
+harvest_verdicts >/dev/null 2>&1
+jq -e -s --arg s "$SHA_N2" 'any(.[]; (.ticket|tostring) == "NG-1" and .sha == $s and .suite == "green")' "$LOG" >/dev/null 2>&1 \
+  && assert_ok 18e "newer ARCH DONE is gated while the ticket has not integrated" \
+  || assert_bad 18e "newer sha was dropped (no green row)"
+
+# A failed enqueue is not a green row: the next poll must be able to retry.
+_saved_enqueue=$(declare -f arbiter_enqueue)
+arbiter_enqueue() { return 1; }
+git -C "$WTB" -c user.email=t@t -c user.name=t commit -q --allow-empty -m hf-1
+SHA_HF=$(git -C "$WTB" rev-parse HEAD)
+VERDICT_B="ARCH DONE #HF-1 $SHA_HF"
+harvest_verdicts >/dev/null 2>&1
+[[ "$(last_suite_of HF-1)" == "enqueue_refused" ]] \
+  && assert_ok 18f "failed enqueue is recorded as enqueue_refused, not green" \
+  || assert_bad 18f "failed handoff recorded $(last_suite_of HF-1)"
+eval "$_saved_enqueue"
+
 VERDICT_B=""
 GATE_CONCURRENCY=2
 unset CONFIG_REVIEW_LOOP
@@ -1287,6 +1320,7 @@ unset SD_T
 # session id only because _verdict_evidence writes it.
 sd1f_body='
   export CONFIG_REVIEW_LOOP=0
+  git -C "$WTA" -c user.email=t@t -c user.name=t commit -q --allow-empty -m "1f $SD_T"
   SD_1F=$(git -C "$WTA" rev-parse HEAD)
   VERDICT_A="ARCH DONE #$SD_T $SD_1F"; VERDICT_B=""
   harvest_verdicts >/dev/null 2>&1

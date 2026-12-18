@@ -22,6 +22,16 @@ set -euo pipefail
 
 _COMMON_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 
+# gate_base SHA → the commit the worker branched from: merge-base with the
+# integration line (refs/heads/swarm/$PROJECT_SLUG/integration), else with
+# HEAD. Prints the commit. rc 1 when the sha shares no history with either,
+# which callers treat as "no base" (fail closed).
+gate_base() { # SHA
+  local sha="$1" repo="${REPO_DIR:-$PWD}"
+  git -C "$repo" merge-base "$sha" "refs/heads/swarm/${PROJECT_SLUG:-}/integration" 2>/dev/null \
+    || git -C "$repo" merge-base "$sha" HEAD 2>/dev/null
+}
+
 # A gate describes this commit only while HEAD and visible files match it.
 gate_tree_matches() { # DIR SHA
   local dir="$1" want_sha="$2" head_full sha_full dirt

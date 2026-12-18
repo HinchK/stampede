@@ -199,6 +199,22 @@ EOF
     return 0
   }
 
+  # Tickets headless_drain_and_release prints did not land. Record each
+  # as a dead letter so the batch exit is non-zero. Stdout is only those
+  # ids; the drain's own lines stay on stderr.
+  _hl_drain_or_deadletter() {
+    local ids id
+    if ids=$(headless_drain_and_release); then
+      return 0
+    fi
+    while IFS= read -r id; do
+      [[ -n "$id" ]] || continue
+      dead_letter_record "$id" "none" "integration did not land" "$SESSION_ID"
+      printf 'headless: #%s dead-lettered — integration did not land\n' "$id" >&2
+    done <<< "$ids"
+    return 1
+  }
+
   # HL-DL-1: scope dead-letter evaluation to THIS run. The telemetry
   # $SESSION_ID is stable per project — session-only counting made every
   # historical dead letter fail every later all-green batch on a long-lived
@@ -347,7 +363,7 @@ EOF
       # stop rather than brief the next ticket on top of them.
       if [[ "$broke" == cancelled ]]; then
         printf 'headless: batch stopped after cancel — %s may hold the cancelled worker'"'"'s uncommitted edits\n' "$wt_dir" >&2
-        headless_drain_and_release
+        _hl_drain_or_deadletter
         break
       fi
     fi
@@ -359,14 +375,16 @@ EOF
     # free integrated leases NOW, not in an operator's `once` pass — later
     # tickets in this batch must not park on a lease the batch itself
     # holds, and greens must not sit queued after the batch exits.
-    headless_drain_and_release
+    # A green seat whose queue row did not become integrated is a dead
+    # letter: the batch exit reads that file.
+    _hl_drain_or_deadletter
   done
 
   # Final drain of in-flight gate jobs, then drain+release once more (late
   # gates can enqueue after the last ticket's step), then the batch verdict.
   sleep 1
   gate_reap >/dev/null 2>&1 || true
-  headless_drain_and_release
+  _hl_drain_or_deadletter
   local dl failed=0 t
   # Contract check (HL-RED-1): every dispatched ticket's LATEST record must
   # be green. Anything else — a leftover RED, a dead_letter — fails the run
