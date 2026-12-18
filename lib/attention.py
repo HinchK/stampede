@@ -133,6 +133,7 @@ class Attention:
                       if (not architect_only and k != "looper") or roles[k] == "architect"]
         return [seat for seat in ledger.get("seats", []) if seat.get("isolated") is True
                 and seat.get("agentless") is not True
+                and not self.seat_is_rotating(seat.get("name", ""))
                 and any(seat.get("name", "") == base or seat.get("name", "").startswith(base + "-")
                         for base in configured)]
 
@@ -219,6 +220,32 @@ class Attention:
             return str(issue.get("state", "OPEN")).upper() != "OPEN"
         path = self.local_ticket_path(ticket)
         return path.is_file() and self.local_ticket_status(path.read_text()) in TERMINAL_STATUSES
+
+    def seat_is_rotating(self, seat):
+        """ROT-1: True when the seat must be treated as mid-rotation.
+
+        The fence state is .herdr-swarm/rotations.json (written by
+        lib/rotate.sh). A missing file means no rotations; anything the
+        reader cannot answer — unreadable file, unparseable JSON, or a
+        non-object body — means every seat is rotating: unknown state
+        never dispatches.
+        """
+        path = self.state_dir / "rotations.json"
+        if not path.exists():
+            return False
+        try:
+            data = json.loads(path.read_text())
+        except (OSError, ValueError):
+            return True
+        if not isinstance(data, dict):
+            return True
+        seats = data.get("seats", {})
+        if not isinstance(seats, dict):
+            return True
+        entry = seats.get(seat)
+        if not isinstance(entry, dict):
+            return False
+        return entry.get("state", "") != "clean"
 
     def seat_has_outstanding_work(self, seat):
         lease_file = self.state_dir / "leases.json"
@@ -404,6 +431,11 @@ class Attention:
         return ""
 
     def dispatch(self, seat, brief, ticket):
+        # ROT-1: a seat mid-rotation is never dispatched into (fail-closed on
+        # an unreadable rotations.json — same bar as loop-bot-herd.sh).
+        if self.seat_is_rotating(seat):
+            self._log("troubleshooting.log", f"#{ticket} dispatch refused: {seat} is mid-rotation (rotations.json)")
+            return False
         if not self.gate_ready():
             return False
         env = os.environ.copy()

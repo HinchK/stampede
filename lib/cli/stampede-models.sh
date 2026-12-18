@@ -10,6 +10,8 @@ Enter keeps the current value everywhere; the file is edited in place.
 
   --seat S=K:M:E  Set seat S (key or name) without prompting. Empty K or M
                   keeps the current one; empty E omits the effort flag.
+                  For agy, an id ending in -low, -medium, -high or -xhigh
+                  fixes the effort: E must match it or be empty.
   --yes           No prompts: apply --seat values and write.
   --dry-run       Print the diff; write nothing.
   --up            After writing, run stampede up on the same directory.
@@ -44,8 +46,20 @@ _models_in() {
   return 1
 }
 
+# agy takes the effort from a model id's suffix and rejects a different --effort at
+# launch (MODELS-2). Prints the effort suffix an id ends in, if any.
+_models_effort_suffix() { # MODEL
+  case "$1" in
+    *-low) printf 'low\n' ;;
+    *-medium) printf 'medium\n' ;;
+    *-high) printf 'high\n' ;;
+    *-xhigh) printf 'xhigh\n' ;;
+  esac
+  return 0
+}
+
 _models_seat_stage() {
-  local i="$1" k probe def tier listed effort_levels
+  local i="$1" k probe def tier listed effort_levels suffix
   local cur_kind="${S_KINDS[i]%% *}" cur_model="${S_MODEL[i]}" cur_effort="${S_EFFORT[i]}"
   local new_kind new_model new_effort
   local -a models=() tiers=()
@@ -107,7 +121,16 @@ _models_seat_stage() {
   fi
 
   printf '\n  %s3. Effort%s\n' "$BOLD" "$RESET"
-  if effort_levels=$(providers_effort_levels "$new_kind"); then
+  # MODELS-2: an agy id with an effort suffix fixes the effort, so only default and
+  # that level are offered; any other answer falls back to default (no flag).
+  suffix=$(_models_effort_suffix "$new_model")
+  if [[ "$new_kind" == agy && -n "$suffix" ]]; then
+    note "${new_model} ends in -${suffix} — agy takes the effort from the id, so only default and ${suffix} are offered"
+    effort_levels="$suffix"
+  else
+    effort_levels=$(providers_effort_levels "$new_kind") || effort_levels=""
+  fi
+  if [[ -n "$effort_levels" ]]; then
     MENU_VALUES=(""); MENU_LABELS=("default  ${DIM}(no flag)${RESET}")
     for k in $effort_levels; do MENU_VALUES+=("$k"); MENU_LABELS+=("$k"); done
     def="$cur_effort"
@@ -129,7 +152,7 @@ _models_seat_stage() {
 }
 
 _models_apply_spec() {
-  local spec="$1" seat val kind rest model effort i found=""
+  local spec="$1" seat val kind rest model effort i found="" suffix
   [[ "$spec" == *=*:*:* ]] || { printf 'stampede models: --seat wants SEAT=KIND:MODEL:EFFORT, got %s\n' "$spec" >&2; return 1; }
   seat="${spec%%=*}"; val="${spec#*=}"
   kind="${val%%:*}"; rest="${val#*:}"
@@ -146,6 +169,12 @@ _models_apply_spec() {
   if [[ -n "$effort" ]] && ! _models_in "$effort" "$(providers_effort_levels "$kind" || true)"; then
     printf 'stampede models: effort %s is not offered for %s (%s)\n' "$effort" "$kind" \
       "$(providers_effort_levels "$kind" || printf 'no effort flag')" >&2
+    return 1
+  fi
+  suffix=$(_models_effort_suffix "$model")
+  if [[ "$kind" == agy && -n "$effort" && -n "$suffix" && "$suffix" != "$effort" ]]; then
+    printf 'stampede models: agy takes the effort from the -%s suffix of %s, which contradicts effort %s — use %s, leave the effort empty, or choose an id without a suffix\n' \
+      "$suffix" "$model" "$effort" "$suffix" >&2
     return 1
   fi
   N_KIND[found]="$kind"; N_MODEL[found]="$model"; N_EFFORT[found]="$effort"

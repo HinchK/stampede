@@ -22,6 +22,16 @@ set -euo pipefail
 
 _COMMON_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 
+# gate_base SHA → the commit the worker branched from: merge-base with the
+# integration line (refs/heads/swarm/$PROJECT_SLUG/integration), else with
+# HEAD. Prints the commit. rc 1 when the sha shares no history with either,
+# which callers treat as "no base" (fail closed).
+gate_base() { # SHA
+  local sha="$1" repo="${REPO_DIR:-$PWD}"
+  git -C "$repo" merge-base "$sha" "refs/heads/swarm/${PROJECT_SLUG:-}/integration" 2>/dev/null \
+    || git -C "$repo" merge-base "$sha" HEAD 2>/dev/null
+}
+
 # A gate describes this commit only while HEAD and visible files match it.
 gate_tree_matches() { # DIR SHA
   local dir="$1" want_sha="$2" head_full sha_full dirt
@@ -428,6 +438,23 @@ stop_hook_settings() {
   local hook
   hook="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/hooks/stop-anchor.sh"
   jq -cn --arg c "bash $(printf '%q' "$hook")" '{hooks: {Stop: [{hooks: [{type: "command", command: $c}]}]}}'
+}
+
+# claude_lean_profile_args — emit argv words (one per line) for an isolated
+# claude worker seat's lean profile (#SEATPROF-1):
+#   - --setting-sources project,local drops user plugins, MCP servers, and user
+#     hooks (Option 2: worktree + arbiter bound worker blast radius).
+#   - --settings wires Stampede's Stop hook (via stop_hook_settings) plus
+#     env.CLAUDE_CODE_SUBAGENT_MODEL so spawned subagents default to haiku.
+#   - --disable-slash-commands is intentionally omitted: it strips /clear and
+#     /compact from the seat.
+claude_lean_profile_args() {
+  local settings
+  settings=$(jq -cn \
+    --argjson base "$(stop_hook_settings)" \
+    --arg model "${STAMPEDE_SUBAGENT_MODEL:-haiku}" \
+    '$base + {env: {CLAUDE_CODE_SUBAGENT_MODEL: $model}}') || return 1
+  printf '%s\n' --setting-sources project,local --settings "$settings"
 }
 
 # Executed, not sourced: the gate from the command line, with the same

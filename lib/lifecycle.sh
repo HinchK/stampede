@@ -162,14 +162,16 @@ _review_write() { # STATE_DIR JQ_FILTER [JQARGS...] — atomic temp+mv write
 # Entry point after a supervisor Suite Gate went green on (ticket, seat, sha).
 # REV-06: docs/maps-only commits fast-path past the reviewer round — the
 # narrowed path set is deliberate (test files do NOT qualify: weakening a
-# test is a real way to hide a defect under cover of "just tests"). Any
-# classification failure — unresolvable sha, missing repo, empty diff —
-# fails SAFE: the normal review path. Changed paths follow the repo's
-# existing git diff convention (partition/arbiter use diff --name-only;
-# diff-tree gives the same list without naming the parent).
+# test is a real way to hide a defect under cover of "just tests"). The
+# range is gate_base..sha (where the worker branched, through the gated
+# commit), not the tip commit alone: a docs tip stacked on code still
+# carries that code into the integration ref. Any classification failure —
+# unresolvable sha, missing repo, no base, empty diff — fails SAFE: the
+# normal review path.
 _review_commit_is_docs_only() { # SHA → rc 0 = every changed path is doc-class
-  local repo="${REPO_DIR:-$PWD}" paths p
-  paths=$(git -C "$repo" diff-tree --no-commit-id --name-only -r "$1" 2>/dev/null) || return 1
+  local repo="${REPO_DIR:-$PWD}" paths p base
+  base=$(gate_base "$1") || return 1
+  paths=$(git -C "$repo" diff --name-only "$base" "$1" 2>/dev/null) || return 1
   [[ -n "$paths" ]] || return 1
   while IFS= read -r p; do
     [[ -n "$p" ]] || continue

@@ -8,6 +8,10 @@
 # enabled seats decide the exit; disabled seats never do.
 
 set -u
+
+# shellcheck disable=SC1091  # shared abort sentinel (VERDICT-4)
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/helpers/suite-guard.sh"
+SUITE_DONE=0
 PASS=0; FAIL=0
 ok()  { PASS=$((PASS+1)); printf '  ✓ %s\n' "$1"; }
 bad() { FAIL=$((FAIL+1)); printf '  ✗ %s\n' "$1"; }
@@ -15,7 +19,7 @@ check() { if [[ "$2" == "$3" ]]; then ok "$1 (rc=$3)"; else bad "$1 (want rc=$2,
 
 REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 SCRATCH=$(mktemp -d /tmp/stampede-doctor.XXXXXX)
-trap 'rm -rf "$SCRATCH"' EXIT
+trap 'suite_guard_wrap rm -rf "$SCRATCH"' EXIT
 mkdir -p "$SCRATCH/bin"
 cd "$SCRATCH" && git init -q .
 
@@ -30,19 +34,21 @@ stub agy     'echo "agy 9.9 (stub)"'
 
 # jq must be REAL: doctor's HERDR-3 lifecycle section parses herdr JSON
 # with it (the presence-stub predates that). Same policy as
-# tests/test_cli_status.sh — skip the suite when jq is unavailable.
+# tests/test_cli_status.sh — refuse, with the remedy, when jq is unavailable.
 if REAL_JQ=$(command -v jq); then
   printf '#!/usr/bin/env bash\nexec "%s" "$@"\n' "$REAL_JQ" > "$SCRATCH/bin/jq"
   chmod +x "$SCRATCH/bin/jq"
 else
-  printf 'test_cli_doctor: SKIP — jq not on PATH (a stampede preflight dependency)\n'
-  exit 0
+  printf 'test_cli_doctor: cannot run — jq not on PATH, a stampede preflight dependency (remedy: brew install jq)\n' >&2
+  SUITE_DONE=1
+  exit 1
 fi
 
 # Resolve the interpreter with the FULL path first, then narrow.
 if ! PYTHON_OUT=$(cd "$REPO_ROOT" && bash lib/pyenv.sh 2>/dev/null); then
-  printf 'test_cli_doctor: SKIP — no tomllib-capable interpreter on PATH\n'
-  exit 0
+  printf 'test_cli_doctor: cannot run — no tomllib-capable interpreter on PATH (remedy: install python >= 3.11, e.g. brew install python@3.12, or export PYTHON_BIN=/path/to/python3.11+)\n' >&2
+  SUITE_DONE=1
+  exit 1
 fi
 export PYTHON_BIN="$PYTHON_OUT"
 
@@ -278,4 +284,6 @@ check "project-local doctor config → rc 0" 0 "$rc"
   && ok "doctor names target config" || bad "doctor ignored target config: $out"
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
+# shellcheck disable=SC2034  # read by suite_guard_wrap when the EXIT trap fires
+SUITE_DONE=1
 [[ "$FAIL" -eq 0 ]]

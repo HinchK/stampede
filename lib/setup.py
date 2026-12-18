@@ -94,14 +94,20 @@ def append_table(lines, path, values):
 
 
 def cost_tier(model):
+    # An effort suffix decides the tier; the family decides only without one (MODELS-2),
+    # so claude-opus-5-5-low and claude-sonnet-5-5-low price the same.
     model = model.lower()
-    if "opus" in model or "fable" in model:
-        return "high"
-    if model.endswith("-low") or "haiku" in model or "glm-5.3-flash" in model:
+    if model.endswith("-low"):
         return "low"
     if model.endswith(("-high", "-xhigh")):
         return "high"
-    if "sonnet" in model or "glm" in model or "flash" in model or model.endswith("-medium"):
+    if model.endswith("-medium"):
+        return "medium"
+    if "opus" in model or "fable" in model:
+        return "high"
+    if "haiku" in model or "glm-5.3-flash" in model:
+        return "low"
+    if "sonnet" in model or "glm" in model or "flash" in model:
         return "medium"
     return "unknown"
 

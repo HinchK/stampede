@@ -2,7 +2,7 @@
 id: SEATPROF-1
 title: "Lean profile for claude worker seats (settings sources, skills, subagent model)"
 type: wayfinder:defect
-status: backlog
+status: resolved
 assignee: arch
 blocked_by: none
 owns: lib/common.sh, lib/providers.sh, tests/test_providers.sh, tests/test_hooks.sh

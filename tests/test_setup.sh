@@ -1,9 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# shellcheck disable=SC1091  # shared abort sentinel (VERDICT-4)
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/helpers/suite-guard.sh"
+SUITE_DONE=0
+
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 TMP=$(mktemp -d)
-trap 'rm -rf "$TMP"' EXIT
+trap 'suite_guard_wrap rm -rf "$TMP"' EXIT
 REPO="$TMP/my project"
 mkdir -p "$REPO" "$TMP/bin"
 git -C "$REPO" init -q
@@ -508,4 +512,32 @@ grep -q 'architect: opencode / zai-coding-plan/glm-4.6' <<<"$pin_edit" \
 grep -q 'model = "zai-coding-plan/glm-4.6"' < <(seat_block "$PIN_REPO/swarm.config.toml" arch_1) \
   || fail 'pressing enter replaced a delisted model pin'
 
+# MODELS-2: an effort suffix decides cost_tier, and the model family decides only when
+# the id carries none — so the same suffix prices the same across agy's Claude ids.
+# shellcheck source=/dev/null  # shared interpreter resolver
+source "$ROOT/lib/pyenv.sh"
+resolve_python >/dev/null
+tier_bad=""
+while read -r model want; do
+  got=$("$PYTHON_BIN" -c 'import sys; sys.path.insert(0, sys.argv[1]); from setup import cost_tier; print(cost_tier(sys.argv[2]))' \
+    "$ROOT/lib" "$model") || fail "cost_tier($model) errored"
+  [[ "$got" == "$want" ]] || tier_bad+="cost_tier($model) is $got, want $want; "
+done <<'EOF'
+claude-sonnet-5-5-low low
+claude-opus-5-5-low low
+claude-opus-5-5-medium medium
+claude-haiku-5-5-high high
+claude-opus-5-5 high
+claude-haiku-5-5 low
+claude-sonnet-5-5 medium
+gemini-4-neon-low low
+gemini-4-neon-high high
+glm-5.3-flash low
+glm-5.3 medium
+unknown-model unknown
+EOF
+[[ -z "$tier_bad" ]] || fail "an effort suffix must decide the tier: $tier_bad"
+
+# shellcheck disable=SC2034  # read by suite_guard_wrap when the EXIT trap fires
+SUITE_DONE=1
 printf 'test_setup: PASS\n'

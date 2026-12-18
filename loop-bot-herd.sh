@@ -40,7 +40,6 @@ QUOTA_DEFER_FILE="${STATE_DIR}/quota-deferred.jsonl"
 POLL_S="${POLL_S:-30}"
 UNPUSHED_NUDGE_S=$((60 * 60))       # one unpushed reminder per hour
 CREDIT_WARN_USD="${CREDIT_WARN_USD:-1.00}"
-SUITE_TIMEOUT_S="${SUITE_TIMEOUT_S:-300}"
 
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck disable=SC1091  # dynamically resolved sibling libs
@@ -123,6 +122,13 @@ fi
 PROJECT_SLUG=$(config_project_slug "$DEFAULT_CONFIG" "$slug_source")
 config_env=$(config_dump_env "$PROJECT_SLUG")
 eval "$config_env"
+
+# GATE-TIMEOUT-1: the budget for one suite gate, in seconds. The supervisor's
+# own environment still wins (SUITE_TIMEOUT_S=900 ./loop-bot-herd.sh watch);
+# otherwise the project's [gate] suite_timeout_s binds; 300 is the default.
+# Resolved here and not at the top of the file because the config is only
+# bound at this point.
+SUITE_TIMEOUT_S="${SUITE_TIMEOUT_S:-${CONFIG_GATE_SUITE_TIMEOUT_S:-300}}"
 
 EXPECTED_SEATS=()
 for seat_key in $SEAT_KEYS; do
@@ -357,10 +363,9 @@ gate_job_running() { # TICKET SHA
 # Non-blocking reap: for every finished job, post-check drift → verdict
 # record → telemetry → (green && isolated) arbiter_enqueue → cleanup.
 # Both execution modes continue through exactly the same review policy.
-_gate_base() { # SHA → where the worker branched: the integration line, else the base checkout
-  git -C "$REPO_DIR" merge-base "$1" "refs/heads/swarm/${PROJECT_SLUG}/integration" 2>/dev/null \
-    || git -C "$REPO_DIR" merge-base "$1" HEAD 2>/dev/null
-}
+# gate_base lives in lib/common.sh so the review fast path uses the same
+# "where the worker branched" rule.
+_gate_base() { gate_base "$1"; }
 
 # A RED the base also fails is not the worker's to fix; once per base sha.
 _base_is_red() { # SHA → 0 when the merge-base fails the suite too
@@ -420,9 +425,11 @@ _gate_green_continue() { # TICKET SEAT SHA ISOLATED
   rdirs=$(review_loop_on_gate_green "$ticket" "$seat" "$sha" "$STATE_DIR" 2>/dev/null) || rrc=$?
   if (( rrc != 0 )); then
     warn "review loop state machine failed for #$ticket @ ${sha} — NOT enqueued; human evaluation required"
-  else
-    _review_directives "$rdirs" "$ticket" "$sha"
+    return 1   # retryable: the caller writes no row
   fi
+  # 2: the queue refused the commit (permanent). The caller records that
+  # refusal instead of green, so the poll does not gate it again forever.
+  _review_directives "$rdirs" "$ticket" "$sha" || return 2
 }
 
 gate_reap() {
@@ -461,8 +468,21 @@ gate_reap() {
         worker_feedback "$seat" "$ticket" "$sha" invalidated "LOOP-BOT: suite run for #$ticket @ ${sha} was INVALIDATED — the tree changed during the gate. Re-verdict 'ARCH DONE #$ticket <sha>' from a stable tree."
       fi
     elif [[ "$rc_val" == "0" ]]; then
-      suite_ok="green"; ok "gate job ${jid}: GREEN (log: $gate_log)"
-      _gate_green_continue "$ticket" "$seat" "$sha" "$iso"
+      # Suite green is recorded only after the review/enqueue handoff
+      # succeeds. A state-machine failure leaves no row (retried next poll).
+      # A queue refusal is recorded as enqueue_refused, which is not green.
+      local hs=0
+      _gate_green_continue "$ticket" "$seat" "$sha" "$iso" || hs=$?
+      if (( hs == 1 )); then
+        bad "gate job ${jid}: handoff failed — not recorded green; verdict will be re-harvested"
+        rm -f "$job" "$jrc"
+        continue
+      elif (( hs == 2 )); then
+        suite_ok="enqueue_refused"
+        bad "gate job ${jid}: enqueue refused — not recorded green"
+      else
+        suite_ok="green"; ok "gate job ${jid}: GREEN (log: $gate_log)"
+      fi
     elif _base_is_red "$sha"; then
       suite_ok="base_red"; _base_red_escalate "$ticket" "$sha" && suite_ok="dead_letter"
     else
@@ -646,6 +666,7 @@ _review_directives() { # DIRECTIVES-LINES TICKET SHA
             looper_notice "LOOP-BOT: #$d1 @ ${d3} queued for manual arbiter review."
         else
           warn "arbiter enqueue failed for #$d1 @ ${d3}"
+          return 1
         fi
         ;;
       DISPATCH_REVIEWER)
@@ -931,6 +952,17 @@ _headless_ceiling_breached() { # TICKET [PENDING=0]
 
 # Green is not final while a critique round is pending or the arbiter handed
 # the ticket back: the fix arrives as a NEW sha and must still be gated.
+# A green that has not reached the integration ref is not final either: a
+# newer ARCH DONE is gated instead of being dropped.
+_ticket_landed() { # TICKET → rc 0 when the latest queue row integrated or promoted
+  local q="${STATE_DIR}/integration.jsonl"
+  [[ -f "$q" ]] || return 1
+  jq -e -s --arg t "$1" \
+    '[.[] | select((.ticket | tostring) == $t)] | last
+     | .status == "integrated" or .status == "promoted"' \
+    "$q" >/dev/null 2>&1
+}
+
 _ticket_reopened() { # TICKET → rc 0 = a re-verdict is expected
   jq -e --arg t "$1" '.reviews[$t].state == "critique_dispatched"' \
     "${STATE_DIR}/reviews.json" >/dev/null 2>&1 && return 0
@@ -1001,9 +1033,12 @@ harvest_verdicts() {
       fi
       ts=$(date +%s)
       if [[ -f "$SESSION_LOG" ]]; then
-        # Permanent retire: this ticket already gated GREEN (only green retires).
-        # tostring both sides (ARB-STR / REV-5): records mix numeric and string ids.
+        # Retire only once the green commit has landed on the integration
+        # ref. A newer ARCH DONE while the ticket is still queued, in
+        # review, or absent from the queue is gated. tostring both sides
+        # (ARB-STR / REV-5): records mix numeric and string ids.
         if jq -e -s --arg t "$ticket" 'any(.[]; (.ticket | tostring) == $t and .suite == "green")' "$SESSION_LOG" >/dev/null 2>&1 \
+           && _ticket_landed "$ticket" \
            && ! _ticket_reopened "$ticket"; then
           continue
         fi
@@ -1014,6 +1049,11 @@ harvest_verdicts() {
           'any(.[]; (.ticket | tostring) == $t and .sha == $s and (.suite != "stale" and .suite != "invalidated" and .suite != "unresolvable"))' \
           "$SESSION_LOG" >/dev/null 2>&1; then
           continue
+        fi
+        if jq -e -s --arg t "$ticket" --arg s "$sha" \
+          'any(.[]; (.ticket | tostring) == $t and .suite == "green" and .sha != $s)' \
+          "$SESSION_LOG" >/dev/null 2>&1; then
+          note "verdict for #$ticket @ ${sha:0:7} — an earlier green has not integrated; gating this commit"
         fi
       fi
       # Commit reality check (V1): the verdict sha must exist in the shared
@@ -1098,8 +1138,17 @@ harvest_verdicts() {
             worker_feedback "$seat" "$ticket" "$sha" invalidated "LOOP-BOT: suite run for #$ticket @ ${sha} was INVALIDATED — the tree changed during the gate. Re-verdict 'ARCH DONE #$ticket <sha>' from a stable tree."
           fi
         elif [[ "$gate_rc" -eq 0 ]]; then
-          suite_ok="green"; ok "suite gate GREEN for #$ticket @ ${sha} (log: $gate_log)"
-          _gate_green_continue "$ticket" "$seat" "$sha" "$GATE_ISOLATED"
+          local hs=0
+          _gate_green_continue "$ticket" "$seat" "$sha" "$GATE_ISOLATED" || hs=$?
+          if (( hs == 1 )); then
+            bad "handoff for #$ticket @ ${sha} failed — not recorded green; next poll retries"
+            continue
+          elif (( hs == 2 )); then
+            suite_ok="enqueue_refused"
+            bad "handoff for #$ticket @ ${sha} refused by the queue — not recorded green"
+          else
+            suite_ok="green"; ok "suite gate GREEN for #$ticket @ ${sha} (log: $gate_log)"
+          fi
           echo "{\"ts\": $ts, \"ticket\": \"$ticket\", \"sha\": \"$sha\", \"seat\": \"$seat\", \"suite\": \"$suite_ok\", \"log\": \"$gate_log\", \"verdict\": $(jq -Rn --arg v "$verdict_line" '$v' ), $(_verdict_evidence "$gate_log")}" >> "$SESSION_LOG"
         elif _base_is_red "$sha"; then
           suite_ok="base_red"; _base_red_escalate "$ticket" "$sha" && suite_ok="dead_letter"
@@ -1377,6 +1426,19 @@ dispatch_sync_worker() { # WORKER
 
 cmd_dispatch() { # dispatch WORKER BRIEF_FILE [TICKET]
   local worker="$1" brief="$2" ticket="${3:-}" nonce out
+  # ROT-1 fence: a seat mid-rotation is never dispatched into. The fence
+  # state is .herdr-swarm/rotations.json (lib/rotate.sh writes it); an
+  # unreadable file means every seat rotates — unknown state never
+  # dispatches (fail-closed, same bar as lib/rotate.sh).
+  if [[ -f "${STATE_DIR}/rotations.json" ]]; then
+    local rot_state=""
+    rot_state=$(jq -r --arg s "$worker" '.seats[$s].state // "clean"' \
+      "${STATE_DIR}/rotations.json" 2>/dev/null) || rot_state="rotating"
+    if [[ "$rot_state" != "clean" ]]; then
+      bad "seat ${worker} is mid-rotation (rotations.json) — dispatch refused"
+      exit 1
+    fi
+  fi
   [[ -f "$brief" ]] || { bad "brief file not found: $brief"; exit 1; }
   # Before the guard: a refused sync must not leave a lease behind.
   # A ticket arrives as the argument or as the brief's own frontmatter.
@@ -1421,7 +1483,7 @@ arbiter_handback_feedback() {
   local q="${STATE_DIR}/integration.jsonl" seen="${STATE_DIR}/handback-notified"
   [[ -f "$q" ]] || return 0
   touch "$seen" 2>/dev/null || return 0
-  local ticket seat sha status detail key msg
+  local ticket seat sha status detail key msg requeue
   while IFS=$'\t' read -r ticket seat sha status detail; do
     [[ -n "$ticket" && -n "$sha" ]] || continue
     key=$(printf '%s\t%s\t%s' "$ticket" "$sha" "$status")
@@ -1431,14 +1493,26 @@ arbiter_handback_feedback() {
         msg="LOOP-BOT: #${ticket} @ ${sha:0:7} was HANDED BACK — it conflicts with the integration branch. The arbiter aborted the merge and never resolves conflicts or rebases your branch. Conflicting file(s): ${detail:-unknown}. Merge the integration branch into your worktree, resolve them there, commit (no git stash), then re-verdict 'ARCH DONE #${ticket} <new sha>'." ;;
       integration_red)
         msg="LOOP-BOT: #${ticket} @ ${sha:0:7} was HANDED BACK — it merged cleanly but the suite is RED on the COMBINED tree, so the integration ref was NOT advanced. Your branch passes alone and breaks once combined with other integrated work. Gate log: ${detail:-none}. Fix it on your branch, commit, then re-verdict 'ARCH DONE #${ticket} <new sha>'." ;;
+      escalated)
+        # GATE-TIMEOUT-1: the drain set this record aside after UNDETERMINED
+        # results at the ceiling. Nothing here is the worker's to repair — the
+        # human is the addressee — so this is a supervisor alert (Ops pane +
+        # notification channel, HERDR-5), never a worker prompt.
+        requeue="bash lib/arbiter.sh enqueue ${ticket} ${seat:-human} ${sha}"
+        bad "#${ticket} @ ${sha:0:7} integration gate ${detail} — set aside; HUMAN ACTION REQUIRED"
+        _sup_notify "integration gate undetermined" \
+          "#${ticket} @ ${sha:0:7}: ${detail}. Raise [gate] suite_timeout_s (or SUITE_TIMEOUT_S) if the suite needs longer, then requeue: ${requeue}"
+        printf '%s\n' "$key" >> "$seen"
+        continue ;;
       *) continue ;;
     esac
     worker_feedback "$seat" "$ticket" "$sha" "$status" "$msg"
     printf '%s\n' "$key" >> "$seen"
     warn "#${ticket} @ ${sha:0:7} handed back to ${seat:-unknown} (${status})"
-  done < <(jq -r 'select(.status == "conflict" or .status == "integration_red")
+  done < <(jq -r 'select(.status == "conflict" or .status == "integration_red" or .status == "escalated")
     | [ (.ticket | tostring), (.seat // ""), .sha, .status,
         (if .status == "conflict" then ((.files // []) | join(", "))
+         elif .status == "escalated" then ("undetermined " + ((.undetermined_streak // 0) | tostring) + "x: " + (.gate.reason // "cause not recorded"))
          else ([.gate.reason, (.gate.failed_suite | if . then "failed suite: " + . else null end), .gate.log] | map(select(. != null)) | join("; ")) end) ] | @tsv' "$q" 2>/dev/null)
 }
 

@@ -7,6 +7,10 @@
 # shellcheck disable=SC2034  # harness vars (out_line/REC/zchild/tchild) are consumed inside those eval strings
 set -euo pipefail
 
+# shellcheck disable=SC1091  # shared abort sentinel (VERDICT-4)
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/helpers/suite-guard.sh"
+SUITE_DONE=0
+
 TEST_DIR=$(mktemp -d /tmp/test-headless-$$-XXXX)
 TEST_DIR=$(cd "$TEST_DIR" && pwd -P)
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
@@ -17,7 +21,7 @@ cleanup() { rm -rf "$TEST_DIR"; }
 # preserve the failing status through cleanup (bash 3.2 EXIT-trap quirk:
 # a plain trap body can re-report success and hide a red run)
 rc=0
-trap 'rc=$?; rm -rf "$TEST_DIR"; exit $rc' EXIT
+trap 'suite_guard_wrap rm -rf "$TEST_DIR"' EXIT
 
 ok()   { printf '  ✓ [%s] %s\n' "$1" "${2:-}"; PASS=$((PASS + 1)); }
 bad()  { printf '  ✗ [%s] %s\n' "$1" "${2:-}"; FAIL=$((FAIL + 1)); }
@@ -57,7 +61,7 @@ for vendor in claude opencode agy; do
   cat > "$BIN/$vendor" <<'STUB'
 #!/bin/sh
 [ -z "${HL_STUB_DELAY:-}" ] || sleep "$HL_STUB_DELAY"
-{ printf 'cwd=%s\n' "$(pwd)"; printf 'argv=%s\n' "$*"; } > "$HL_STUB_RECORD"
+{ printf 'cwd=%s\n' "$(pwd)"; printf 'argv=%s\n' "$*"; if [ -t 0 ]; then printf 'stdin=tty\n'; else printf 'stdin=notty\n'; fi; } > "$HL_STUB_RECORD"
 sleep "${HL_STUB_SLEEP:-0.3}"
 exit "${HL_STUB_RC:-0}"
 STUB
@@ -70,6 +74,7 @@ export PATH="$BIN:$PATH"
 # vacuously as "command not found" under `!`.
 if [[ ! -f "$SCRIPT_DIR/lib/headless.sh" ]]; then
   printf 'test_headless: lib/headless.sh does not exist (build it first)\n' >&2
+  SUITE_DONE=1
   exit 1
 fi
 # shellcheck disable=SC1091  # library under test
@@ -104,6 +109,8 @@ check 2d  "channel file path is namespaced by worker under state/channel" \
   'grep -qE "REPLY CHANNEL: write your complete response to [^ ]*/channel/worker-a-[0-9]+-[0-9]+\.md" <<<"$REC"'
 check 2e  "no keystroke-injection machinery in executable library lines" \
   '! sed "/^[[:space:]]*#/d" "$SCRIPT_DIR/lib/headless.sh" | grep -nE "send-keys|agent prompt|enter$" '
+check 2g  "worker stdin is not a terminal" \
+  'grep -q "^stdin=notty$" <<<"$REC"'
 # 2f. round-2 critique: a relative BRIEF path resolves against the caller's
 # cwd at validation time but the worker resolves it inside the worktree —
 # spawn must normalize to absolute so the pointer means the same file.
@@ -312,5 +319,35 @@ fi
 "$SCRIPT_DIR/lib/headless.sh" deadletter-check sess-clean "$STATE_DIR" >/dev/null 2>&1 \
   && ok "8i deadletter-check exits 0 for a clean run" || bad "8i clean run exited non-zero"
 
+# ── 9. drain that does not integrate is a failure, not a success ──────────
+arbiter_queued_count() { printf '1\n'; }
+lease_release_integrated() { :; }
+printf '{"ticket":"T-9","sha":"abc","status":"queued"}\n' > "$STATE_DIR/integration.jsonl"
+arbiter_drain() { return 1; }
+ids=""
+if ids=$(headless_drain_and_release 2>"$TEST_DIR/drain.err"); then
+  bad "9a drain that leaves the row queued must fail"
+else
+  [[ "$ids" == "T-9" ]] && ok "9a unintegrated ticket is reported" \
+    || bad "9a ids: $(printf %q "$ids")"
+fi
+grep -q "did not integrate" "$TEST_DIR/drain.err" \
+  && ok "9b failure names the queue status" || bad "9b stderr: $(cat "$TEST_DIR/drain.err")"
+arbiter_drain() { printf '{"ticket":"T-9","sha":"abc","status":"integrated"}\n' > "$STATE_DIR/integration.jsonl"; }
+if headless_drain_and_release >/dev/null 2>&1; then
+  ok "9c integrated row is success"
+else
+  bad "9c integrated row reported as failure"
+fi
+printf '{"ticket":"T-9","sha":"abc","status":"queued"}\n' > "$STATE_DIR/integration.jsonl"
+arbiter_drain() { printf '{"ticket":"T-9","sha":"abc","status":"conflict"}\n' > "$STATE_DIR/integration.jsonl"; }
+if headless_drain_and_release >/dev/null 2>&1; then
+  bad "9d conflict must not count as landed"
+else
+  ok "9d conflict is not integrated"
+fi
+
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
+# shellcheck disable=SC2034  # read by suite_guard_wrap when the EXIT trap fires
+SUITE_DONE=1
 (( FAIL == 0 ))
