@@ -2,7 +2,7 @@
 id: ROT-1
 title: "stampede rotate <seat>: fail-closed context reset for one idle non-anchor seat"
 type: wayfinder:feature
-status: backlog
+status: resolved
 assignee: arch
 blocked_by: none
 owns: lib/rotate.sh, lib/cli/stampede-rotate.sh, tests/test_rotate.sh

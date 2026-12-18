@@ -2,7 +2,7 @@
 id: GATE-TIMEOUT-1
 title: "Integration gate budget (300s) is below the suite's runtime and wedges the queue"
 type: wayfinder:defect
-status: backlog
+status: resolved
 assignee: arch
 owns: lib/arbiter.sh, lib/config.sh, loop-bot-herd.sh, swarm.config.toml, tests/test_arbiter.sh
 ---

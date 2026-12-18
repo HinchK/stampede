@@ -2,7 +2,7 @@
 id: MODELS-2
 title: "Models wizard: reject conflicting agy effort, make cost_tier consistent"
 type: wayfinder:defect
-status: backlog
+status: resolved
 assignee: arch
 blocked_by: PR #248 merge
 owns: lib/cli/stampede-models.sh, lib/seat_models.py, lib/setup.py, tests/test_models_wizard.sh, tests/test_setup.sh
