@@ -21,14 +21,27 @@
 #   PROJECT_SLUG  slug for refs         (default slugify basename REPO_DIR)
 #   BASE_BRANCH   base branch           (default current branch / main)
 #   TEST_CMD      suite command for integration gating
+#   SUITE_TIMEOUT_S
+#                 budget for one integration gate, in seconds (default 300;
+#                 else CONFIG_GATE_SUITE_TIMEOUT_S, what lib/config.sh
+#                 exports for [gate] suite_timeout_s)
+#   ARBITER_MAX_UNDETERMINED
+#                 UNDETERMINED results in a row that set one (ticket, sha)
+#                 aside as `escalated` (default 3)
 #   PROFILE_ENV   project profile whose TOOLCHAIN_VARS reach the gate
 #                 (default <REPO_DIR>/.herdr-swarm/profile.env)
 #
 # Queue: ${STATE_DIR}/integration.jsonl
 #   {ts, ticket, seat, sha, status: queued|integrated|conflict|
-#    integration_red|retry|superseded|promoted, integration_before,
-#    merge_sha, files, gate, promoted_to, pr_url,
+#    integration_red|escalated|retry|superseded|promoted, integration_before,
+#    merge_sha, files, gate, undetermined_streak, promoted_to, pr_url,
 #    session_id}   (session_id: optional telemetry join key, SESSION-1)
+#   `escalated` (GATE-TIMEOUT-1): the gate came back UNDETERMINED on
+#   ARBITER_MAX_UNDETERMINED results in a row, so the drain set the record
+#   aside for the human instead of gating it forever. It leaves the queue;
+#   the way back is a new `arbiter_enqueue` for the same (ticket, sha), which
+#   files a fresh queued record. `undetermined_streak` is the count on the
+#   record that produced it.
 
 set -euo pipefail
 
@@ -55,6 +68,11 @@ _arb_cfg() {
   ARB_QUEUE="${ARB_STATE}/integration.jsonl"
   ARB_REF="refs/heads/swarm/${ARB_SLUG}/integration"
   ARB_WT="${ARB_REPO}/.herdr-swarm/worktrees/integration-${ARB_SLUG}"
+  # GATE-TIMEOUT-1: the budget for one integration gate, in seconds. The
+  # supervisor resolves its own SUITE_TIMEOUT_S (its environment first, then
+  # the project's [gate] suite_timeout_s) and passes it down; a caller that
+  # only bound the config (`stampede arbiter`) arrives with the export.
+  ARB_TIMEOUT_S="${SUITE_TIMEOUT_S:-${CONFIG_GATE_SUITE_TIMEOUT_S:-300}}"
 }
 
 _arb_cmd_runnable() {
@@ -76,7 +94,7 @@ _arb_set_status() { # TICKET SHA STATUS [EXTRA_JQ]
 # drain lock. A subshell owns cleanup without replacing the caller's traps.
 _arb_queue_write() (
   _arb_cfg
-  local op="$1" tmp="" input="$ARB_QUEUE" t s st extra filter row candidate i0 report="" rc=0
+  local op="$1" tmp="" input="$ARB_QUEUE" t s st extra filter row candidate i0 max report="" rc=0
   shift
   mkdir -p "$ARB_STATE"
   arbiter_lock "$ARB_STATE" queue.lock || return 1
@@ -139,18 +157,35 @@ _arb_queue_write() (
   # numeric ids via --argjson, and jq's == is type-strict, so a raw comparison
   # could never match those rows — their status writes silently no-opped and a
   # drain re-processed them forever (one empty merge commit per pass).
-      filter="if ((.ticket | tostring) == \$t and .sha == \$s and .status == \"queued\") then del(.gate) + {status: \$st}"
+      filter="if ((.ticket | tostring) == \$t and .sha == \$s and .status == \"queued\") then del(.gate, .undetermined_streak) + {status: \$st}"
       [[ -n "$extra" ]] && filter+=" + ($extra)"
       filter+=" else . end"
       jq -sc --arg t "$t" --arg s "$s" --arg st "$st" "map($filter) | .[]" "$input" > "$tmp" || return 1
       if [[ "$op" == integrate ]] && ! git -C "$ARB_REPO" update-ref "$ARB_REF" "$candidate" "$i0" 2>/dev/null; then
         jq -sc --arg t "$t" --arg s "$s" --arg old "$i0" \
           'map(if (.ticket | tostring) == $t and .sha == $s and .status == "queued"
-               then del(.gate) + {status:"retry", integration_before:$old} else . end) | .[]' \
+               then del(.gate, .undetermined_streak) + {status:"retry", integration_before:$old} else . end) | .[]' \
           "$input" > "$tmp" || return 1
         printf 'arbiter: #%s CAS failed (integration tip moved) — retry from new tip\n' "$t" >&2
         rc=1
       fi
+      ;;
+    undetermined)
+      # GATE-TIMEOUT-1: count one UNDETERMINED result on the queued record
+      # and, at the ceiling, take it out of the queue — in the SAME rewrite.
+      # The count lives on the record because it must outlive the drain
+      # process (one per pass), and it is read here, under the lock, never
+      # passed in by a caller that read the queue earlier. Prints
+      # "<status> <streak>" for the record once the rewrite is on disk.
+      t="$1"; s="$2"; extra="$3"; max="$4"
+      jq -sc --arg t "$t" --arg s "$s" --argjson extra "$extra" --argjson max "$max" '
+        map(if ((.ticket | tostring) == $t and .sha == $s and .status == "queued")
+            then del(.gate) + $extra + {undetermined_streak: ((.undetermined_streak // 0) + 1)}
+                 | if .undetermined_streak >= $max then . + {status: "escalated"} else . end
+            else . end) | .[]' "$input" > "$tmp" || return 1
+      report=$(jq -r -s --arg t "$t" --arg s "$s" '
+        [.[] | select((.ticket | tostring) == $t and .sha == $s)] | last
+        | "\(.status) \(.undetermined_streak // 0)"' "$tmp") || return 1
       ;;
     promote)
       local promoted="$1" covered="" merge_sha
@@ -327,16 +362,65 @@ _arb_wt_unusable() { # TICKET SEAT SHA — the stall must show in the Ops stream
     "$(jq -cn '{summary:"gate harness unavailable: arbiter worktree unusable — left queued"}')"
 }
 
+# GATE-TIMEOUT-1: how many UNDETERMINED results in a row one (ticket, sha)
+# may rack up before the drain sets it aside and escalates to the human. An
+# ARBITER_MAX_UNDETERMINED in the drain's environment overrides the default;
+# anything but a positive integer is reported and ignored, never guessed at.
+ARB_MAX_UNDETERMINED_DEFAULT=3
+_arb_max_undetermined() {
+  local v="${ARBITER_MAX_UNDETERMINED:-$ARB_MAX_UNDETERMINED_DEFAULT}"
+  [[ "$v" =~ ^[0-9]+$ ]] && v=$((10#$v))
+  if [[ ! "$v" =~ ^[1-9][0-9]*$ ]]; then
+    printf 'arbiter: ARBITER_MAX_UNDETERMINED=%s is not a positive integer — using %s\n' \
+      "${ARBITER_MAX_UNDETERMINED:-}" "$ARB_MAX_UNDETERMINED_DEFAULT" >&2
+    v="$ARB_MAX_UNDETERMINED_DEFAULT"
+  fi
+  printf '%s\n' "$v"
+}
+
 _arb_gate_undetermined() { # TICKET SEAT SHA I0 REASON [EXIT_CODE] [LOG]
   local ticket="$1" seat="$2" sha="$3" i0="$4" reason="$5" gate_rc="${6:-}" gate_log="${7:-}"
-  local evidence
+  local evidence extra max outcome status_now streak seat_arg
   evidence=$(jq -cn --arg reason "$reason" --argjson rc "${gate_rc:-null}" --arg log "$gate_log" \
     '{result:"undetermined", reason:$reason, exit_code:$rc, log:(if $log == "" then null else $log end)}') || return 1
-  _arb_set_status "$ticket" "$sha" queued "{integration_before: \"${i0}\", gate: $evidence}" || return 1
+  max=$(_arb_max_undetermined)
+  # One locked rewrite records the evidence, counts the result and — at the
+  # ceiling — takes the record out of the queue. The writer takes the extra
+  # fields as strict JSON (--argjson), so they are built by jq, not spliced.
+  extra=$(jq -cn --arg i0 "$i0" --argjson ev "$evidence" '{integration_before:$i0, gate:$ev}') || return 1
+  outcome=$(_arb_queue_write undetermined "$ticket" "$sha" "$extra" "$max") || return 1
+  read -r status_now streak <<<"$outcome"
   _arb_telemetry arbiter.gate_unavailable "$ticket" "$seat" "$sha" \
     "$(jq -c '. + {summary:("integration gate UNDETERMINED — " + .reason)}' <<<"$evidence")"
-  printf 'arbiter: #%s integration gate UNDETERMINED — %s%s. Left queued with the ref unchanged.\n' \
-    "$ticket" "$reason" "${gate_log:+ (log: $gate_log)}" >&2
+  case "$status_now" in
+    escalated)
+      _arb_telemetry arbiter.escalated "$ticket" "$seat" "$sha" \
+        "$(jq -c --argjson n "$streak" --argjson m "$max" --arg b "$ARB_TIMEOUT_S" \
+           '. + {undetermined_streak:$n, max:$m, budget_s:$b,
+                 summary:("integration gate UNDETERMINED " + ($n|tostring) + " times in a row — escalated to the human")}' <<<"$evidence")"
+      printf 'arbiter: #%s integration gate UNDETERMINED — %s%s. %s in a row: ESCALATED to the human and set aside.\n' \
+        "$ticket" "$reason" "${gate_log:+ (log: $gate_log)}" "$streak" >&2
+      if [[ "$gate_rc" == 124 ]]; then
+        printf 'arbiter:   the gate budget is too small for this suite (or the suite hangs): it did not finish within %ss.\n' \
+          "$ARB_TIMEOUT_S" >&2
+        printf 'arbiter:   human action: raise [gate] suite_timeout_s in swarm.config.toml, or export SUITE_TIMEOUT_S for the supervisor. Then requeue:\n' >&2
+      else
+        printf 'arbiter:   not a timeout — a larger gate budget (now %ss) will not fix this. Repair the cause above, then requeue:\n' \
+          "$ARB_TIMEOUT_S" >&2
+      fi
+      # A record that never carried a seat reads back as "null"; the printed
+      # command has to stay runnable.
+      seat_arg="$seat"; [[ "$seat_arg" == null ]] && seat_arg="human"
+      printf 'arbiter:     bash lib/arbiter.sh enqueue %s %s %s\n' "$ticket" "$seat_arg" "$sha" >&2
+      printf 'arbiter:   the drain moves on to the records behind it.\n' >&2
+      ;;
+    queued)
+      printf 'arbiter: #%s integration gate UNDETERMINED — %s%s. Left queued with the ref unchanged (undetermined %s of %s in a row).\n' \
+        "$ticket" "$reason" "${gate_log:+ (log: $gate_log)}" "$streak" "$max" >&2
+      ;;
+    # Anything else: the queue changed under the gate (superseded) — the
+    # record is no longer this drain's to describe.
+  esac
 }
 
 # ARB-LOCK-1: say WHO holds the drain lock and whether it is merely stopped.
@@ -398,17 +482,19 @@ arbiter_drain() {
     fi
 
     drain_n=$((drain_n + 1))
-    # ARB-LOCK-1: the gate runs silently for up to SUITE_TIMEOUT_S; announce it.
+    # ARB-LOCK-1: the gate runs silently for up to its budget; announce it.
     printf 'arbiter: gating #%s (%s @ %s) [%s/%s queued, logs in %s/gate-logs] — can take up to %ss\n' \
-      "$ticket" "$seat" "${sha:0:7}" "$drain_n" "$drain_total" "$ARB_STATE" "${SUITE_TIMEOUT_S:-300}" >&2
+      "$ticket" "$seat" "${sha:0:7}" "$drain_n" "$drain_total" "$ARB_STATE" "$ARB_TIMEOUT_S" >&2
     if ! _arb_integrate "$ticket" "$seat" "$sha" "$i0"; then
       # ARB-DRAIN-1: a conflict or RED gate resolves THIS record and leaves the
       # ref and worktree clean at I0, so the records behind it are independent
-      # and keep draining. Anything else (still queued: harness failure, CAS or
-      # status write lost; superseded: the queue changed under the gate) stops
-      # the pass — the next drain re-reads the queue.
+      # and keep draining. So does a record the drain just set aside as
+      # `escalated` (GATE-TIMEOUT-1: UNDETERMINED at the ceiling). Anything
+      # else (still queued: harness failure, an undetermined result below the
+      # ceiling, CAS or status write lost; superseded: the queue changed under
+      # the gate) stops the pass — the next drain re-reads the queue.
       jq -e -s --arg t "$ticket" --arg s "$sha" \
-        '[.[] | select((.ticket|tostring) == $t and .sha == $s)] | last | .status | IN("conflict","integration_red")' \
+        '[.[] | select((.ticket|tostring) == $t and .sha == $s)] | last | .status | IN("conflict","integration_red","escalated")' \
         "$ARB_QUEUE" >/dev/null 2>&1 || break
     fi
   done
@@ -471,13 +557,13 @@ _arb_integrate() { # TICKET SEAT SHA I0
     local gate_rc=0 reason=""
     # Keep a log-open failure distinct from the suite's exit status.
     if [[ -z "$gate_log" ]] || ! {
-      gate_exec "$ARB_WT" "$gate_tmp" "${SUITE_TIMEOUT_S:-300}" "$TEST_CMD" "$gate_profile" || gate_rc=$?
+      gate_exec "$ARB_WT" "$gate_tmp" "$ARB_TIMEOUT_S" "$TEST_CMD" "$gate_profile" || gate_rc=$?
     } >"$gate_log" 2>&1; then
       _arb_gate_undetermined "$ticket" "$seat" "$sha" "$i0" 'could not open the gate log'
       return 1
     fi
     case "$gate_rc" in
-      124) reason="test suite timed out after ${SUITE_TIMEOUT_S:-300}s" ;;
+      124) reason="test suite timed out after ${ARB_TIMEOUT_S}s" ;;
       125) reason='timeout runner failed' ;;
       126) reason='test command could not be executed' ;;
       127) reason='test command or required executable not found' ;;
