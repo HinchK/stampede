@@ -149,6 +149,7 @@ seats = cfg.get('seats', {})
 reviewer = cfg.get('reviewer', {})
 headless = cfg.get('headless', {})
 attention = cfg.get('attention', {})
+gate = cfg.get('gate', {})
 
 attention_mode = attention.get('mode', 'medium')
 if attention_mode not in ('quiet', 'medium', 'loud'):
@@ -215,6 +216,18 @@ if not isinstance(hl_timeout, int) or isinstance(hl_timeout, bool) or hl_timeout
     sys.exit("config error: headless.worker_timeout_s must be an integer >= 1")
 emit_env_wins('CONFIG_HEADLESS_MAX_ATTEMPTS', hl_attempts)
 emit_env_wins('CONFIG_HEADLESS_WORKER_TIMEOUT_S', hl_timeout)
+# GATE-TIMEOUT-1: the budget for one suite gate, in seconds — how long a
+# verdict's suite, the base check or the arbiter's combined-tree gate may run
+# before the result is UNDETERMINED. A repo whose suite outruns the 300s
+# default raises it here instead of restarting the supervisor with
+# SUITE_TIMEOUT_S exported (which still wins over this). Strict positive
+# integer like the headless ceilings above, and a different quantity from
+# headless.worker_timeout_s: that bounds a worker's whole turn, this bounds
+# one test run.
+gate_timeout = gate.get('suite_timeout_s', 300)
+if not isinstance(gate_timeout, int) or isinstance(gate_timeout, bool) or gate_timeout < 1:
+    sys.exit("config error: gate.suite_timeout_s must be an integer >= 1")
+emit_env_wins('CONFIG_GATE_SUITE_TIMEOUT_S', gate_timeout)
 emit('PROXY_ENABLED', str(proxy.get('enabled', False)).lower())
 # No localhost fallbacks (DOG-7): a config without [proxy] endpoint/health
 # keys binds empty; the only live proxy URLs live in swarm.config.toml.
