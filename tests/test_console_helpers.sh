@@ -16,6 +16,11 @@
 # never reach this suite's own counters.
 set -euo pipefail
 
+# shellcheck disable=SC1091  # shared abort sentinel (VERDICT-4)
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/helpers/suite-guard.sh"
+trap 'suite_guard_wrap true' EXIT
+SUITE_DONE=0
+
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
 PASS=0; FAIL=0
 ok()  { printf '  ✓ %s\n' "$1"; PASS=$((PASS + 1)); }
@@ -106,4 +111,6 @@ in_bash '
   && ok '7a: lib/seating.sh'"'"'s warn() resolves to the shared vocabulary' || bad "7a: rc=$RC out=$(printf '%s' "$OUT" | tr '\n' '|')"
 
 printf '\ntest_console_helpers: %d passed, %d failed\n' "$PASS" "$FAIL"
+# shellcheck disable=SC2034  # read by suite_guard_wrap when the EXIT trap fires
+SUITE_DONE=1
 [[ "$FAIL" -eq 0 ]]

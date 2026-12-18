@@ -8,13 +8,17 @@
 # snapshot proves the zero-writes rule (traces dir excepted).
 
 set -u
+
+# shellcheck disable=SC1091  # shared abort sentinel (VERDICT-4)
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/helpers/suite-guard.sh"
+SUITE_DONE=0
 PASS=0; FAIL=0
 ok()  { PASS=$((PASS+1)); printf '  ✓ %s\n' "$1"; }
 bad() { FAIL=$((FAIL+1)); printf '  ✗ %s\n' "$1"; }
 
 REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 SCRATCH=$(mktemp -d /tmp/stampede-quota.XXXXXX)
-trap 'rm -rf "$SCRATCH"' EXIT
+trap 'suite_guard_wrap rm -rf "$SCRATCH"' EXIT
 mkdir -p "$SCRATCH/bin" "$SCRATCH/repo"
 
 # Resolve the interpreter with the FULL path first (homebrew pythons live
@@ -23,12 +27,14 @@ mkdir -p "$SCRATCH/bin" "$SCRATCH/repo"
 # shellcheck disable=SC1091
 source "$REPO_ROOT/lib/pyenv.sh"
 if ! resolve_python >/dev/null 2>&1; then
-  printf 'test_quota: SKIP — no tomllib-capable interpreter on PATH\n'
-  exit 0
+  printf 'test_quota: cannot run — no tomllib-capable interpreter on PATH (remedy: install python >= 3.11, e.g. brew install python@3.12, or export PYTHON_BIN=/path/to/python3.11+)\n' >&2
+  SUITE_DONE=1
+  exit 1
 fi
 if ! command -v jq >/dev/null 2>&1; then
-  printf 'test_quota: SKIP — jq not on PATH (a stampede preflight dependency)\n'
-  exit 0
+  printf 'test_quota: cannot run — jq not on PATH, a stampede preflight dependency (remedy: brew install jq)\n' >&2
+  SUITE_DONE=1
+  exit 1
 fi
 JQ_DIR=$(cd "$(dirname "$(command -v jq)")" && pwd)
 
@@ -484,4 +490,6 @@ out=$("$S" quota --help 2>&1); rc=$?
 [[ "$rc" == 0 && "$out" == *"Usage: stampede quota"* ]] && ok "--help rc=0" || bad "help rc=$rc"
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
+# shellcheck disable=SC2034  # read by suite_guard_wrap when the EXIT trap fires
+SUITE_DONE=1
 [[ "$FAIL" -eq 0 ]]

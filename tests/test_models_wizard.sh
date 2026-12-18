@@ -2,9 +2,13 @@
 # tests/test_models_wizard.sh — `stampede models` via piped stdin and stub CLIs.
 set -euo pipefail
 
+# shellcheck disable=SC1091  # shared abort sentinel (VERDICT-4)
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/helpers/suite-guard.sh"
+SUITE_DONE=0
+
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 TMP=$(mktemp -d)
-trap 'rm -rf "$TMP"' EXIT
+trap 'suite_guard_wrap rm -rf "$TMP"' EXIT
 PASS=0
 FAIL=0
 ok()  { printf '  ✓ [%s] %s\n' "$1" "$2"; PASS=$((PASS + 1)); }
@@ -193,4 +197,6 @@ check "10e" "a typed id with a suffix gets the same Effort restriction" \
   'seat_block "$R" looper | grep -q "^model = \"my-typed-id-low\"" && ! seat_block "$R" looper | grep -q "^effort = "'
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
+# shellcheck disable=SC2034  # read by suite_guard_wrap when the EXIT trap fires
+SUITE_DONE=1
 (( FAIL == 0 ))

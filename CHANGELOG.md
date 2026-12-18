@@ -20,6 +20,13 @@ pre-1.0: the public surface is not frozen.
   effort on an opencode-primary seat is a config error.
 
 ### Fixed
+- A suite that dies before its summary exits 0 on the bash 3.2 floor (an unbound variable and a failed `source`
+  both leave a pending status of 0), so `make test` called dead suites green. Every suite now adopts the abort
+  sentinel `tests/helpers/suite-guard.sh`: a mid-run death is red and named unless the suite reaches its own
+  summary. Deliberate guard exits are no longer mislabelled as aborts, prerequisite gaps (jq, a tomllib Python,
+  `timeout(1)`) fail once with the remedy instead of printing SKIP and exiting 0, toothless `[[ … ]] && ok`
+  assertions gained `|| bad`, and the killed-drain test ends the drain's whole process tree, gate child
+  included (VERDICT-4).
 - Config values never run code (CFG-INJ-1, #241). A seat key in `swarm.config.toml` became part of a variable name
   the launcher `eval`s, so `[seats."a;touch FILE;x"]` ran `touch`. `config_get` and `render_all_briefs` pasted the key
   path and slug into Python source. Keys and names are now validated and the rest travel as argv. Brief rendering
