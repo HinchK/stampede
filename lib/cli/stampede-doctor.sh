@@ -164,6 +164,13 @@ stampede_cmd_doctor() {
   # shellcheck disable=SC1091
   source "$root/lib/preflight.sh"
   preflight_run
+  # After the matrix is built: preflight_run clears its accumulators, and the
+  # profile did not exist yet when that ran on a first boot.
+  # shellcheck disable=SC1091  # sibling lib: read_profile_var
+  source "$root/lib/profile.sh"
+  local test_cmd
+  test_cmd=$(read_profile_var TEST_CMD "$repo/.herdr-swarm/profile.env") || test_cmd=""
+  pf_check_gate_parity "$repo" "$test_cmd"
   preflight_report_text
   preflight_exit_code || fail=1
   return "$fail"

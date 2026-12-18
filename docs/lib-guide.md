@@ -92,7 +92,7 @@ with or without `--pr`, or the time-boxed grant that `lib/cli/stampede-autopilot
 | `mirror.sh` | core | `stampede mirror` policy: read herdr, plan, build in Herdr.app, verify |
 | `mirror_plan.py` | exec | the layout-mirror planner: a herdr tab's splits become a replay plan |
 | `partition.sh` | core | owns: parsing, overlap checks, leases, drift |
-| `preflight.sh` | core | dependency verification before launch, then startup hygiene |
+| `preflight.sh` | core | dependency verification before launch, startup hygiene, and Suite Gate ↔ CI parity |
 | `profile.sh` | core | target-repo detection, fail-closed profile cache |
 | `providers.sh` | core | provider kinds → binaries, chains, launches |
 | `pyenv.sh` | core | resolve a tomllib-capable python3 |
@@ -441,15 +441,18 @@ git work tree (advisory). It also holds startup hygiene (HYG-1), the clearances
 the launcher applies once those checks pass. Touch it when dependencies, remedies, or what a
 boot clears change.
 
-- **Consumers:** `herdr-loop-swarm.sh` and `lib/cli/stampede-doctor.sh`
-  (`preflight_run`). Tests: the doctor suites for the checks;
-  `test_preflight_hygiene.sh` for hygiene.
+- **Consumers:** `herdr-loop-swarm.sh` (`preflight_run`, then `gate_parity_check` after
+  `ensure_profile`) and `lib/cli/stampede-doctor.sh` (`preflight_run`, then
+  `pf_check_gate_parity`). Tests: the doctor suites for the checks;
+  `test_gate_parity.sh` for the CI comparison; `test_preflight_hygiene.sh` for hygiene.
 - **Contract:** sourced for its `pf_*` primitives; directly executable —
-  `lib/preflight.sh [--quiet] [--json]`. Three underscore helpers (not surface).
+  `lib/preflight.sh [--quiet] [--json]`. Five underscore helpers (not surface).
 - **Public functions:**
   - `pf_record` — record one check result (+remedy).
   - `pf_check_herdr` / `pf_check_bin` / `pf_check_python` / `pf_check_timeout` / `pf_check_gh` / `pf_check_agents` / `pf_check_git_repo` — the checks.
-  - `preflight_run` — run them all for a target dir. Read-only: it clears nothing.
+  - `gate_parity_check DIR TEST_CMD` — one `STATUS|DETAIL` line (`ok` or `warn`) comparing CI `run:` steps to the Suite Gate (CI-PARITY-2). Not part of `preflight_run`. `herdr-loop-swarm.sh` calls it right after `ensure_profile` and prints a warning only.
+  - `pf_check_gate_parity DIR TEST_CMD` — records that line as an advisory `gate-parity` row. `stampede doctor` calls it after `preflight_run`. It never records `error`, so it cannot change `preflight_exit_code`.
+  - `preflight_run` — run them all for a target dir. Read-only: it clears nothing. It does not call the gate-parity check.
   - `preflight_hygiene [DIR]` — startup clearance (HYG-1). An action, not a check, so only
     the launcher calls it, right after `preflight_run` passes — `stampede doctor` diagnoses
     a repository and must not mutate it. `DIR` is `$STATE_DIR`, else

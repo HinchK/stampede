@@ -238,6 +238,13 @@ preflight_hygiene "${PWD}/.herdr-swarm"
 # fake-green test command).
 ensure_profile "$PWD" 1
 good "Profile — repo: ${REPO:-local-only} · test: ${TEST_CMD} · ecosystem: ${ECOSYSTEM} · docs: ${DOCS_DIR}"
+# Checked here, not in preflight_run: TEST_CMD is settled only once
+# ensure_profile has run. Advisory — it never stops a boot.
+gate_parity=$(gate_parity_check "$PWD" "$TEST_CMD")
+if [[ "${gate_parity%%|*}" == "warn" ]]; then
+  warn "Gate parity — ${gate_parity#*|}"
+fi
+unset gate_parity
 
 # Project slug: namespaces every agent name (Herdr's registry is server-global;
 # grammar ^[a-z][a-z0-9_-]*$ per docs/findings/herdr-semantics.md). Falls back
