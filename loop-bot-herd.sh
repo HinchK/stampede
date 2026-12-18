@@ -1383,6 +1383,19 @@ dispatch_sync_worker() { # WORKER
 
 cmd_dispatch() { # dispatch WORKER BRIEF_FILE [TICKET]
   local worker="$1" brief="$2" ticket="${3:-}" nonce out
+  # ROT-1 fence: a seat mid-rotation is never dispatched into. The fence
+  # state is .herdr-swarm/rotations.json (lib/rotate.sh writes it); an
+  # unreadable file means every seat rotates — unknown state never
+  # dispatches (fail-closed, same bar as lib/rotate.sh).
+  if [[ -f "${STATE_DIR}/rotations.json" ]]; then
+    local rot_state=""
+    rot_state=$(jq -r --arg s "$worker" '.seats[$s].state // "clean"' \
+      "${STATE_DIR}/rotations.json" 2>/dev/null) || rot_state="rotating"
+    if [[ "$rot_state" != "clean" ]]; then
+      bad "seat ${worker} is mid-rotation (rotations.json) — dispatch refused"
+      exit 1
+    fi
+  fi
   [[ -f "$brief" ]] || { bad "brief file not found: $brief"; exit 1; }
   # Before the guard: a refused sync must not leave a lease behind.
   # A ticket arrives as the argument or as the brief's own frontmatter.
