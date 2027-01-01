@@ -17,6 +17,15 @@ printf 'code\n' > "$TMP/code.txt"
 git -C "$TMP" add -A
 git -C "$TMP" -c user.name=t -c user.email=t@t commit -qm candidate
 SHA=$(git -C "$TMP" rev-parse HEAD)
+# ARB-DUP-1: one commit, one ticket. A second ticket enqueueing this sha is
+# refused, and that refusal returns 1 — under set -e the suite aborts before
+# its summary. Each ticket that reaches ENQUEUE gets its own commit.
+fresh_sha() { # label
+  printf '%s\n' "$1" >> "$TMP/code.txt"
+  git -C "$TMP" add -A
+  git -C "$TMP" -c user.name=t -c user.email=t@t commit -qm "$1"
+  git -C "$TMP" rev-parse HEAD
+}
 mkdir -p "$STATE_DIR"
 printf 'REPO="none"\nTEST_CMD="true"\n' > "$STATE_DIR/profile.env"
 herdr() { return 0; }
@@ -43,6 +52,7 @@ _review_scan_verdicts independent "REVIEW VERDICT #AUTH $SHA PASS"
 [[ $(jq -s length "$STATE_DIR/integration.jsonl") == 1 ]]
 echo 'PASS: only assigned independent review enqueues, exactly once'
 
+SHA=$(fresh_sha legacy)
 review_loop_on_gate_green LEGACY worker "$SHA" "$STATE_DIR" >/dev/null
 _review_scan_verdicts independent "REVIEW VERDICT #LEGACY $SHA PASS"
 [[ $(jq -r '.reviews.LEGACY.state' "$STATE_DIR/reviews.json") == awaiting_review ]]
@@ -68,6 +78,7 @@ _quota_retry_deferred
 [[ ! -f "$QUOTA_DEFER_FILE" ]]
 echo 'PASS: self failover stays deferred until primary can review'
 
+SHA=$(fresh_sha failover)
 review_loop_on_gate_green FAILOVER worker "$SHA" "$STATE_DIR" >/dev/null
 _dispatch_reviewer alternate FAILOVER "$SHA" 1 2 failover
 _review_scan_verdicts independent "REVIEW VERDICT #FAILOVER $SHA PASS"

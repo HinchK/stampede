@@ -12,9 +12,14 @@ PASS=0; FAIL=0
 ok()  { PASS=$((PASS+1)); printf '  ✓ %s\n' "$1"; }
 bad() { FAIL=$((FAIL+1)); printf '  ✗ %s\n' "$1"; }
 
+# shellcheck disable=SC1091  # shared abort sentinel (VERDICT-4)
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/helpers/suite-guard.sh"
+# shellcheck disable=SC2034  # read by suite_guard_wrap when the EXIT trap fires
+SUITE_DONE=0
+
 REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 SCRATCH=$(mktemp -d /tmp/stampede-rotate.XXXXXX)
-trap 'rm -rf "$SCRATCH"' EXIT
+trap 'suite_guard_wrap rm -rf "$SCRATCH"' EXIT
 
 # shellcheck disable=SC1091
 source "$REPO_ROOT/lib/pyenv.sh"
@@ -346,7 +351,11 @@ grep -q '^agent prompt seat-x-dev /exit$' "$H_LOG" && ok "D4 /exit submitted onc
   || bad "D4 no /exit prompt: $(grep '^agent prompt' "$H_LOG" | head -2)"
 grep -q '^pane process-info --pane wT:p2$' "$H_LOG" && ok "D4 shell prompt waited on" \
   || bad "D4 no process-info poll"
-if grep -q '^agent start seat-x-dev --kind claude --pane wT:p2 -- --model m1 --settings' "$H_LOG"; then
+# D5 pins the relaunch argv. SEATPROF-1's lean profile may insert
+# "--setting-sources <list>" between --model and --settings (lib/providers.sh);
+# the assertion accepts it as optional (MAIN-RED-1) — what must NOT drift is
+# the model and the settings JSON, whose Stop-hook guard sits below.
+if grep -Eq '^agent start seat-x-dev --kind claude --pane wT:p2 -- --model m1 (--setting-sources [^ ]+ )?--settings' "$H_LOG"; then
   ok "D5 relaunch keeps model and Stop-hook settings"
 else
   bad "D5 relaunch argv wrong: $(grep '^agent start' "$H_LOG")"
@@ -701,5 +710,8 @@ unset ROT_STUB_LOG ROT_STUB_PANE
 export PATH="${PATH#"$SCRATCH/bin":}"
 
 unset -f herdr
+
+# shellcheck disable=SC2034  # read by suite_guard_wrap when the EXIT trap fires
+SUITE_DONE=1
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]]

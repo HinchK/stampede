@@ -429,6 +429,13 @@ swarm_status() {
   if [[ "$queued" != 0 ]]; then
     printf '  Human command after reviewing gates: stampede arbiter %s drain\n' "$abs_target"
   fi
+
+  if ! declare -f status_decisions_print >/dev/null 2>&1; then
+    # shellcheck disable=SC1091
+    source "$(dirname "${BASH_SOURCE[0]}")/status_decisions.sh"
+  fi
+  status_decisions_print "$abs_target" "  "
+
   printf '\n'
 
   # 1. Daemon Check

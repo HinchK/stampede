@@ -30,9 +30,29 @@ check() { # LABEL DESCRIPTION 'ASSERTION (eval)'
   if eval "$body" >/dev/null 2>&1; then ok "$label" "$desc"; else bad "$label" "$desc"; fi
 }
 
+# wait_for_record FILE — hold until the stub has written its argv= line, for
+# about 5s (100 polls × 50ms). A spawned worker starts asynchronously, three
+# process launches deep (wrapper → timeout(1) → stub), and how long that
+# takes belongs to the machine, not to the test: a fixed sleep races it.
+# FLAKE-HL-1: an integration gate lost [3a] and [3b] — and nothing else —
+# when the stub's record took over 0.5s to appear; those two are the first
+# exec of a freshly written file, which measurably starts slower than later
+# ones. Bounded, and it never fails the suite itself: if the record never
+# arrives the caller's own check fails exactly as it did before.
+wait_for_record() { # FILE
+  local i
+  for (( i = 0; i < 100; i++ )); do
+    grep -q '^argv=' "$1" 2>/dev/null && return 0
+    sleep 0.05
+  done
+  return 0
+}
+
 # Hermetic state + fake vendor CLI bin dir. The stubs record their argv and
 # cwd to a file whose path travels via the environment (inherited by the
 # spawned subshell), sleep a controllable interval, exit a controllable rc.
+# HL_STUB_DELAY (seconds, default none) makes a stub START that late: a slow
+# machine, made repeatable (FLAKE-HL-1).
 export STATE_DIR="$TEST_DIR/state"
 export HL_STUB_RECORD="$TEST_DIR/stub-record.txt"
 WT="$TEST_DIR/wt"; mkdir -p "$WT"
@@ -40,6 +60,7 @@ BIN="$TEST_DIR/bin"; mkdir -p "$BIN"
 for vendor in claude opencode agy; do
   cat > "$BIN/$vendor" <<'STUB'
 #!/bin/sh
+[ -z "${HL_STUB_DELAY:-}" ] || sleep "$HL_STUB_DELAY"
 { printf 'cwd=%s\n' "$(pwd)"; printf 'argv=%s\n' "$*"; if [ -t 0 ]; then printf 'stdin=tty\n'; else printf 'stdin=notty\n'; fi; } > "$HL_STUB_RECORD"
 sleep "${HL_STUB_SLEEP:-0.3}"
 exit "${HL_STUB_RC:-0}"
@@ -101,13 +122,15 @@ check 2f  "relative brief normalized to absolute in the delivered prompt" \
 export HL_STUB_RECORD="$TEST_DIR/stub-record.txt"
 
 # ── 3. vendor-specific entrypoints ─────────────────────────────────────────
+# Wait for the record, not for a clock (FLAKE-HL-1): the old `sleep 0.5`
+# here failed whenever either stub started more than half a second late.
 export HL_STUB_SLEEP=0.1 HL_STUB_RECORD="$TEST_DIR/stub-claude.txt"
 headless_spawn worker-c "$TEST_DIR/brief.md" "$WT" claude >/dev/null
-sleep 0.5
+wait_for_record "$TEST_DIR/stub-claude.txt"
 check 3a  "claude kind invokes claude -p" \
   'grep -q "^argv=-p BRIEF (file):" "$TEST_DIR/stub-claude.txt"'
 HL_STUB_RECORD="$TEST_DIR/stub-agy.txt" headless_spawn worker-g "$TEST_DIR/brief.md" "$WT" agy >/dev/null
-sleep 0.5
+wait_for_record "$TEST_DIR/stub-agy.txt"
 check 3b  "agy kind invokes agy -p" \
   'grep -q "^argv=-p BRIEF (file):" "$TEST_DIR/stub-agy.txt"'
 check 3c  "unknown vendor kind fails closed, nothing spawned" \
